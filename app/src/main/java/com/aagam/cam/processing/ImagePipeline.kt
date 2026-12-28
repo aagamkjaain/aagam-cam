@@ -158,6 +158,12 @@ object ImagePipeline {
             applyDigicamCrunch(canvas, output)
         }
 
+        if (settings.stickerBorder) {
+            val stickered = wrapInStickerCutout(output)
+            output.recycle()
+            return stickered
+        }
+
         if (settings.dateStampStyle != DateStampStyle.OFF) {
             drawDateStamp(canvas, width, height, settings.dateStampStyle, stampTypeface)
         }
@@ -200,6 +206,43 @@ object ImagePipeline {
         val targetW = (source.width * scale).roundToInt().coerceAtLeast(1)
         val targetH = (source.height * scale).roundToInt().coerceAtLeast(1)
         return Bitmap.createScaledBitmap(source, targetW, targetH, true)
+    }
+
+    private fun wrapInStickerCutout(photo: Bitmap): Bitmap {
+        val pad = (min(photo.width, photo.height) * 0.045f).roundToInt().coerceAtLeast(24)
+        val totalW = photo.width + pad * 2
+        val totalH = photo.height + pad * 2
+        val out = Bitmap.createBitmap(totalW, totalH, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(out)
+        canvas.drawColor(Color.rgb(22, 22, 26))
+
+        val outerRect = RectF(
+            pad * 0.5f,
+            pad * 0.5f,
+            totalW - pad * 0.5f,
+            totalH - pad * 0.5f,
+        )
+        val innerRect = RectF(
+            pad.toFloat(),
+            pad.toFloat(),
+            (pad + photo.width).toFloat(),
+            (pad + photo.height).toFloat(),
+        )
+        val radius = min(photo.width, photo.height) * 0.08f
+        val stickerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(250, 249, 246)
+            setShadowLayer(pad * 0.45f, 0f, pad * 0.18f, Color.argb(170, 0, 0, 0))
+        }
+        canvas.drawRoundRect(outerRect, radius + pad * 0.4f, radius + pad * 0.4f, stickerPaint)
+
+        val clipPath = Path().apply {
+            addRoundRect(innerRect, radius, radius, Path.Direction.CW)
+        }
+        canvas.save()
+        canvas.clipPath(clipPath)
+        canvas.drawBitmap(photo, null, innerRect, null)
+        canvas.restore()
+        return out
     }
 
     private fun applyLightLeak(

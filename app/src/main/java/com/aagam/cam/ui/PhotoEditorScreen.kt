@@ -363,6 +363,13 @@ fun PhotoEditorScreen(
                             viewModel.updateFilterSettings { it.copy(digicamCrunch = !it.digicamCrunch) }
                         },
                     )
+                    ToggleChip(
+                        label = "Sticker",
+                        active = state.filterSettings.stickerBorder,
+                        onClick = {
+                            viewModel.updateFilterSettings { it.copy(stickerBorder = !it.stickerBorder) }
+                        },
+                    )
                 }
             }
         }

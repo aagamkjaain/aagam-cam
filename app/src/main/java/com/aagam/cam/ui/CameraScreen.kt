@@ -579,6 +579,74 @@ fun CameraScreen(
                         }
                     }
 
+                    // Live dynamic CCD grain overlay (1/4-res procedural noise matching gu/c.java)
+                    if (state.filterSettings.grain > 0.02f) {
+                        val grainAlpha = (state.filterSettings.grain * 0.28f).coerceIn(0f, 0.30f)
+                        val grainBmp = remember(liveFrame) {
+                            val gw = 160
+                            val gh = 213
+                            val gPix = IntArray(gw * gh)
+                            var seed = System.nanoTime()
+                            for (i in gPix.indices) {
+                                seed = seed * 6364136223846793005L + 1442695040888963407L
+                                val v = (seed ushr 32).toInt() and 0xFF
+                                gPix[i] = (0xFF shl 24) or (v shl 16) or (v shl 8) or v
+                            }
+                            Bitmap.createBitmap(gPix, gw, gh, Bitmap.Config.ARGB_8888).asImageBitmap()
+                        }
+                        Image(
+                            bitmap = grainBmp,
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .alpha(grainAlpha),
+                        )
+                    }
+
+                    // Live Light Leak preview
+                    if (state.filterSettings.lightLeakStyle != LightLeakStyle.NONE) {
+                        Canvas(modifier = Modifier.fillMaxSize()) {
+                            val (cx, cy, leakColors) = when (state.filterSettings.lightLeakStyle) {
+                                LightLeakStyle.WARM_EDGE -> Triple(
+                                    size.width * 0.08f,
+                                    size.height * 0.25f,
+                                    listOf(
+                                        Color(0x99FF8228),
+                                        Color(0x4DFFBE50),
+                                        Color.Transparent,
+                                    ),
+                                )
+                                LightLeakStyle.AMBER_STREAK -> Triple(
+                                    size.width * 0.92f,
+                                    size.height * 0.45f,
+                                    listOf(
+                                        Color(0x99FFA523),
+                                        Color(0x4DFF5F23),
+                                        Color.Transparent,
+                                    ),
+                                )
+                                LightLeakStyle.CRIMSON_BURN -> Triple(
+                                    size.width * 0.15f,
+                                    size.height * 0.85f,
+                                    listOf(
+                                        Color(0x99F02A3E),
+                                        Color(0x4DFF732D),
+                                        Color.Transparent,
+                                    ),
+                                )
+                                LightLeakStyle.NONE -> Triple(0f, 0f, listOf(Color.Transparent, Color.Transparent))
+                            }
+                            drawRect(
+                                brush = Brush.radialGradient(
+                                    colors = leakColors,
+                                    center = Offset(cx, cy),
+                                    radius = max(size.width, size.height) * 0.65f,
+                                ),
+                            )
+                        }
+                    }
+
                     // Live radial vignette preview
                     if (state.filterSettings.vignette > 0.01f) {
                         val edgeAlpha = (state.filterSettings.vignette.coerceIn(0f, 1f) * 0.72f)

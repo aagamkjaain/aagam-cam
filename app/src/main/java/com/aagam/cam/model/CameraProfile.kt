@@ -85,6 +85,7 @@ data class FilterSettings(
     val fisheye: Boolean = false,
     val kiraSparkle: Boolean = false,
     val digicamCrunch: Boolean = false,
+    val stickerBorder: Boolean = false,
     val lightLeakStyle: LightLeakStyle = LightLeakStyle.NONE,
     val dateStampStyle: DateStampStyle = DateStampStyle.CLASSIC_LCD,
     val printFrameStyle: PrintFrameStyle = PrintFrameStyle.NONE,
