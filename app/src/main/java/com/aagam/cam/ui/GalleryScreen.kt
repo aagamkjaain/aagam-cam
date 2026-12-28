@@ -23,6 +23,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AddPhotoAlternate
+import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
@@ -55,6 +56,7 @@ fun GalleryScreen(
     onBack: () -> Unit,
     onSelectPhoto: (FilmRollItem) -> Unit,
     onImportFromSystem: () -> Unit,
+    onOpenCollage: () -> Unit,
 ) {
     Column(
         modifier = Modifier
@@ -87,12 +89,21 @@ fun GalleryScreen(
                 letterSpacing = 1.2.sp,
             )
 
-            IconButton(onClick = onImportFromSystem) {
-                Icon(
-                    imageVector = Icons.Rounded.AddPhotoAlternate,
-                    contentDescription = "Import from device",
-                    tint = Color(0xFF38BDF8),
-                )
+            Row {
+                IconButton(onClick = onOpenCollage) {
+                    Icon(
+                        imageVector = Icons.Rounded.GridView,
+                        contentDescription = "Collage",
+                        tint = Color(0xFFFACC15),
+                    )
+                }
+                IconButton(onClick = onImportFromSystem) {
+                    Icon(
+                        imageVector = Icons.Rounded.AddPhotoAlternate,
+                        contentDescription = "Import from device",
+                        tint = Color(0xFF38BDF8),
+                    )
+                }
             }
         }
 

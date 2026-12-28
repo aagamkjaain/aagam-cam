@@ -53,6 +53,8 @@ data class AagamCamUiState(
     val exposureOffset: Float = 0.0f,
     val showGrid: Boolean = false,
     val showGallery: Boolean = false,
+    val showCollage: Boolean = false,
+    val collageBitmaps: List<Bitmap> = emptyList(),
     val filmRoll: List<FilmRollItem> = emptyList(),
     val countdownSeconds: Int = 0,
     val isCapturing: Boolean = false,
@@ -209,6 +211,61 @@ class AagamCamViewModel(application: Application) : AndroidViewModel(application
 
     fun closeGallery() {
         _uiState.update { it.copy(showGallery = false) }
+    }
+
+    fun openCollageWithUris(uris: List<Uri>) {
+        if (uris.isEmpty()) return
+        viewModelScope.launch {
+            val loaded = withContext(Dispatchers.IO) {
+                uris.take(4).mapNotNull { uri ->
+                    MediaStoreSaver.loadOrientedBitmap(getApplication(), uri, maxDimension = 1200)
+                }
+            }
+            _uiState.update { state ->
+                state.collageBitmaps.forEach { it.recycle() }
+                state.copy(
+                    collageBitmaps = loaded,
+                    showCollage = loaded.isNotEmpty(),
+                    showGallery = false,
+                )
+            }
+        }
+    }
+
+    fun closeCollage() {
+        _uiState.update { state ->
+            state.collageBitmaps.forEach { it.recycle() }
+            state.copy(collageBitmaps = emptyList(), showCollage = false)
+        }
+    }
+
+    fun exportCollageBitmap(collage: Bitmap) {
+        val profileId = _uiState.value.selectedProfile.id
+        if (_uiState.value.isSaving) return
+        _uiState.update { it.copy(isSaving = true) }
+        viewModelScope.launch {
+            val savedUri = withContext(Dispatchers.IO) {
+                val uri = MediaStoreSaver.saveBitmap(
+                    context = getApplication(),
+                    bitmap = collage,
+                    profileId = "${profileId}_collage",
+                )
+                collage.recycle()
+                uri
+            }
+            _uiState.update {
+                it.copy(
+                    isSaving = false,
+                    lastSavedUri = savedUri ?: it.lastSavedUri,
+                    statusMessage = if (savedUri != null) {
+                        "Collage saved to Pictures/AagamCam"
+                    } else {
+                        "Failed to save collage"
+                    },
+                )
+            }
+            if (savedUri != null) refreshFilmRoll()
+        }
     }
 
     fun refreshFilmRoll() {

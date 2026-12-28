@@ -26,6 +26,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.aagam.cam.ui.AagamCamViewModel
 import com.aagam.cam.ui.CameraScreen
+import com.aagam.cam.ui.CollageScreen
 import com.aagam.cam.ui.GalleryScreen
 import com.aagam.cam.ui.PhotoEditorScreen
 
@@ -70,6 +71,14 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
+            val collagePicker = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.PickMultipleVisualMedia(maxItems = 4),
+            ) { uris ->
+                if (uris.isNotEmpty()) {
+                    viewModel.openCollageWithUris(uris)
+                }
+            }
+
             LaunchedEffect(Unit) {
                 if (!hasCameraPermission) {
                     permissionLauncher.launch(Manifest.permission.CAMERA)
@@ -98,6 +107,24 @@ class MainActivity : ComponentActivity() {
                                 viewModel = viewModel,
                             )
                         }
+                        state.showCollage -> {
+                            CollageScreen(
+                                bitmaps = state.collageBitmaps,
+                                selectedProfile = state.selectedProfile,
+                                filterSettings = state.filterSettings,
+                                isSaving = state.isSaving,
+                                onSelectProfile = viewModel::selectProfile,
+                                onPickPhotos = {
+                                    collagePicker.launch(
+                                        PickVisualMediaRequest(
+                                            ActivityResultContracts.PickVisualMedia.ImageOnly,
+                                        ),
+                                    )
+                                },
+                                onExportCollage = viewModel::exportCollageBitmap,
+                                onBack = viewModel::closeCollage,
+                            )
+                        }
                         state.showGallery -> {
                             GalleryScreen(
                                 items = state.filmRoll,
@@ -105,6 +132,13 @@ class MainActivity : ComponentActivity() {
                                 onSelectPhoto = { item -> viewModel.openUriInEditor(item.uri) },
                                 onImportFromSystem = {
                                     galleryPicker.launch(
+                                        PickVisualMediaRequest(
+                                            ActivityResultContracts.PickVisualMedia.ImageOnly,
+                                        ),
+                                    )
+                                },
+                                onOpenCollage = {
+                                    collagePicker.launch(
                                         PickVisualMediaRequest(
                                             ActivityResultContracts.PickVisualMedia.ImageOnly,
                                         ),
