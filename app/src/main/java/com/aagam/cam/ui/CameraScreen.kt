@@ -94,6 +94,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -212,7 +213,7 @@ fun CameraScreen(
 
             try {
                 cameraProvider.unbindAll()
-                if (state.captureMode == CaptureMode.VIDEO) {
+                if (state.captureMode == CaptureMode.VIDEO || state.captureMode == CaptureMode.LIVE) {
                     val recorder = Recorder.Builder()
                         .setQualitySelector(QualitySelector.from(Quality.HD))
                         .build()
@@ -625,7 +626,7 @@ fun CameraScreen(
                         }
                     }
 
-                    if (state.captureMode == CaptureMode.VIDEO) {
+                    if (state.captureMode == CaptureMode.VIDEO || state.captureMode == CaptureMode.LIVE) {
                         val mins = state.recordingSeconds / 60
                         val secs = state.recordingSeconds % 60
                         Surface(
@@ -636,12 +637,13 @@ fun CameraScreen(
                                 .padding(12.dp),
                         ) {
                             Text(
-                                text = if (state.isRecording) {
-                                    "● REC %02d:%02d".format(mins, secs)
-                                } else {
-                                    "CAMCORDER • STBY"
+                                text = when {
+                                    state.captureMode == CaptureMode.LIVE && state.isRecording -> "◉ LIVE • CAPTURING"
+                                    state.captureMode == CaptureMode.LIVE -> "◉ LIVE • READY"
+                                    state.isRecording -> "● REC %02d:%02d".format(mins, secs)
+                                    else -> "CAMCORDER • STBY"
                                 },
-                                color = if (state.isRecording) Color(0xFFEF4444) else Color(0xFFD4D4D8),
+                                color = if (state.isRecording) Color(0xFFEF4444) else Color(0xFFFACC15),
                                 fontSize = 12.sp,
                                 fontFamily = FontFamily.Monospace,
                                 fontWeight = FontWeight.Bold,
@@ -902,17 +904,24 @@ fun CameraScreen(
                             .border(2.5.dp, Color(0xFFD4D4DC), CircleShape)
                             .clickable(enabled = hasCameraPermission && !state.isCapturing) {
                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                if (state.captureMode == CaptureMode.VIDEO) {
+                                if (state.captureMode == CaptureMode.VIDEO || state.captureMode == CaptureMode.LIVE) {
                                     val rec = activeRecording
                                     if (rec != null) {
                                         rec.stop()
                                         activeRecording = null
                                         return@clickable
                                     }
+                                    if (state.captureMode == CaptureMode.LIVE) {
+                                        liveFrame?.asAndroidBitmap()?.let { frameBmp ->
+                                            val stillCopy = frameBmp.copy(Bitmap.Config.ARGB_8888, false)
+                                            viewModel.handleCapturedBitmap(stillCopy) {}
+                                        }
+                                    }
                                     val vCapture = videoCapture ?: return@clickable
                                     val ts = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+                                    val prefix = if (state.captureMode == CaptureMode.LIVE) "AAGAM_LIVE" else "AAGAM_VHS"
                                     val values = ContentValues().apply {
-                                        put(MediaStore.Video.Media.DISPLAY_NAME, "AAGAM_VHS_$ts.mp4")
+                                        put(MediaStore.Video.Media.DISPLAY_NAME, "${prefix}_$ts.mp4")
                                         put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
                                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                                             put(
@@ -937,21 +946,28 @@ fun CameraScreen(
                                             if (hasAudio) withAudioEnabled()
                                         }
 
-                                    activeRecording = pending.start(ContextCompat.getMainExecutor(context)) { event ->
+                                    val isLiveMode = state.captureMode == CaptureMode.LIVE
+                                    val mainExec = ContextCompat.getMainExecutor(context)
+                                    activeRecording = pending.start(mainExec) { event ->
                                         when (event) {
                                             is VideoRecordEvent.Start -> {
                                                 soundPlayer.playRecordStart(state.soundEnabled)
                                                 viewModel.onRecordingStarted()
+                                                if (isLiveMode) {
+                                                    previewView.postDelayed({
+                                                        activeRecording?.stop()
+                                                    }, 2000L)
+                                                }
                                             }
                                             is VideoRecordEvent.Finalize -> {
                                                 activeRecording = null
                                                 soundPlayer.playRecordStop(state.soundEnabled)
                                                 viewModel.onRecordingFinished(
                                                     saved = !event.hasError(),
-                                                    message = if (event.hasError()) {
-                                                        "Recording error (${event.error})"
-                                                    } else {
-                                                        null
+                                                    message = when {
+                                                        event.hasError() -> "Recording error (${event.error})"
+                                                        isLiveMode -> "Live Photo + 2s clip saved"
+                                                        else -> null
                                                     },
                                                 )
                                             }
@@ -1130,14 +1146,26 @@ private fun TopCameraBar(
             Spacer(modifier = Modifier.width(6.dp))
 
             Surface(
-                color = if (state.captureMode == CaptureMode.VIDEO) Color(0xFF3F1D1D) else Color(0xFF1A1A20),
-                border = if (state.captureMode == CaptureMode.VIDEO) BorderStroke(1.dp, Color(0xFFEF4444)) else null,
+                color = when (state.captureMode) {
+                    CaptureMode.PHOTO -> Color(0xFF1A1A20)
+                    CaptureMode.VIDEO -> Color(0xFF3F1D1D)
+                    CaptureMode.LIVE -> Color(0xFF3A3214)
+                },
+                border = when (state.captureMode) {
+                    CaptureMode.PHOTO -> null
+                    CaptureMode.VIDEO -> BorderStroke(1.dp, Color(0xFFEF4444))
+                    CaptureMode.LIVE -> BorderStroke(1.dp, Color(0xFFFACC15))
+                },
                 shape = RoundedCornerShape(6.dp),
                 modifier = Modifier.clickable { onToggleVideoMode() },
             ) {
                 Text(
-                    text = if (state.captureMode == CaptureMode.VIDEO) "REC" else "CAM",
-                    color = if (state.captureMode == CaptureMode.VIDEO) Color(0xFFEF4444) else Color(0xFFA1A1AA),
+                    text = state.captureMode.label,
+                    color = when (state.captureMode) {
+                        CaptureMode.PHOTO -> Color(0xFFA1A1AA)
+                        CaptureMode.VIDEO -> Color(0xFFEF4444)
+                        CaptureMode.LIVE -> Color(0xFFFACC15)
+                    },
                     fontSize = 11.sp,
                     fontFamily = FontFamily.Monospace,
                     fontWeight = FontWeight.Bold,

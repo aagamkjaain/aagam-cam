@@ -40,8 +40,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 enum class CaptureMode(val label: String) {
-    PHOTO("PHOTO"),
-    VIDEO("VIDEO"),
+    PHOTO("CAM"),
+    VIDEO("REC"),
+    LIVE("LIVE"),
 }
 
 data class SavedPreset(
@@ -208,17 +209,14 @@ class AagamCamViewModel(application: Application) : AndroidViewModel(application
     fun toggleCaptureMode() {
         if (_uiState.value.isRecording || _uiState.value.isCapturing) return
         _uiState.update { state ->
-            val next = if (state.captureMode == CaptureMode.PHOTO) {
-                CaptureMode.VIDEO
-            } else {
-                CaptureMode.PHOTO
-            }
+            val values = CaptureMode.entries
+            val next = values[(values.indexOf(state.captureMode) + 1) % values.size]
             state.copy(
                 captureMode = next,
-                statusMessage = if (next == CaptureMode.VIDEO) {
-                    "Camcorder Video Mode"
-                } else {
-                    "Photo Mode"
+                statusMessage = when (next) {
+                    CaptureMode.PHOTO -> "Photo Mode"
+                    CaptureMode.VIDEO -> "Camcorder Video Mode"
+                    CaptureMode.LIVE -> "Live Photo Mode (2s motion + still)"
                 },
             )
         }
