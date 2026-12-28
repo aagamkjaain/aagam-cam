@@ -72,7 +72,10 @@ data class FilterSettings(
     val warmth: Float = 0.0f,
     val vignette: Float = 0.28f,
     val bloom: Float = 0.20f,
+    val halation: Float = 0.0f,
     val chromaticAberration: Float = 0.15f,
+    val fisheye: Boolean = false,
+    val kiraSparkle: Boolean = false,
     val dateStampStyle: DateStampStyle = DateStampStyle.CLASSIC_LCD,
     val printFrameStyle: PrintFrameStyle = PrintFrameStyle.NONE,
 )

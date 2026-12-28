@@ -110,8 +110,20 @@ object ImagePipeline {
             applyHighlightBloom(canvas, output, settings.bloom)
         }
 
+        if (settings.halation > 0.02f) {
+            applyFilmHalation(canvas, output, settings.halation)
+        }
+
         if (!profile.monochrome && settings.chromaticAberration > 0.02f) {
             applyChromaticAberration(output, settings.chromaticAberration)
+        }
+
+        if (settings.fisheye) {
+            applyFisheyeWarp(output)
+        }
+
+        if (settings.kiraSparkle) {
+            applyKiraSparkles(canvas, output)
         }
 
         if (profile.scanlines) {
@@ -168,6 +180,102 @@ object ImagePipeline {
         val targetW = (source.width * scale).roundToInt().coerceAtLeast(1)
         val targetH = (source.height * scale).roundToInt().coerceAtLeast(1)
         return Bitmap.createScaledBitmap(source, targetW, targetH, true)
+    }
+
+    private fun applyFilmHalation(canvas: Canvas, bitmap: Bitmap, amount: Float) {
+        val smallW = (bitmap.width / 12).coerceAtLeast(32)
+        val smallH = (bitmap.height / 12).coerceAtLeast(32)
+        val downsampled = Bitmap.createScaledBitmap(bitmap, smallW, smallH, true)
+        val pixels = IntArray(smallW * smallH)
+        downsampled.getPixels(pixels, 0, smallW, 0, 0, smallW, smallH)
+
+        for (i in pixels.indices) {
+            val px = pixels[i]
+            val r = (px ushr 16) and 0xFF
+            val g = (px ushr 8) and 0xFF
+            val b = px and 0xFF
+            val lum = (r * 77 + g * 150 + b * 29) shr 8
+            if (lum < 195) {
+                pixels[i] = 0
+            } else {
+                val boost = ((lum - 195) / 60f).coerceIn(0f, 1f)
+                val a = (boost * 240).roundToInt()
+                pixels[i] = (a shl 24) or (255 shl 16) or (72 shl 8) or 28
+            }
+        }
+        downsampled.setPixels(pixels, 0, smallW, 0, 0, smallW, smallH)
+        val soft = Bitmap.createScaledBitmap(downsampled, smallW / 2, smallH / 2, true)
+        downsampled.recycle()
+
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+            alpha = (amount.coerceIn(0f, 1f) * 165).roundToInt()
+            xfermode = PorterDuffXfermode(PorterDuff.Mode.SCREEN)
+        }
+        canvas.drawBitmap(soft, null, Rect(0, 0, bitmap.width, bitmap.height), paint)
+        soft.recycle()
+    }
+
+    private fun applyFisheyeWarp(bitmap: Bitmap) {
+        val w = bitmap.width
+        val h = bitmap.height
+        val src = IntArray(w * h)
+        bitmap.getPixels(src, 0, w, 0, 0, w, h)
+        val dst = IntArray(w * h)
+
+        val cx = w / 2f
+        val cy = h / 2f
+        val maxR = kotlin.math.hypot(cx.toDouble(), cy.toDouble()).toFloat()
+
+        for (y in 0 until h) {
+            val dy = (y - cy) / maxR
+            val rowOffset = y * w
+            for (x in 0 until w) {
+                val dx = (x - cx) / maxR
+                val r = kotlin.math.sqrt(dx * dx + dy * dy)
+                if (r < 1f) {
+                    val nr = r * (0.68f + 0.32f * r * r)
+                    val factor = if (r > 0.0001f) nr / r else 1f
+                    val sx = (cx + dx * factor * maxR).roundToInt().coerceIn(0, w - 1)
+                    val sy = (cy + dy * factor * maxR).roundToInt().coerceIn(0, h - 1)
+                    dst[rowOffset + x] = src[sy * w + sx]
+                } else {
+                    dst[rowOffset + x] = Color.rgb(8, 8, 10)
+                }
+            }
+        }
+        bitmap.setPixels(dst, 0, w, 0, 0, w, h)
+    }
+
+    private fun applyKiraSparkles(canvas: Canvas, bitmap: Bitmap) {
+        val w = bitmap.width
+        val h = bitmap.height
+        val step = max(18, min(w, h) / 40)
+        val pixels = IntArray(w * h)
+        bitmap.getPixels(pixels, 0, w, 0, 0, w, h)
+
+        val starPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.argb(215, 255, 250, 235)
+            strokeCap = Paint.Cap.ROUND
+            setShadowLayer(step * 0.5f, 0f, 0f, Color.argb(180, 255, 235, 190))
+        }
+
+        var drawn = 0
+        for (y in step until (h - step) step step) {
+            for (x in step until (w - step) step step) {
+                val px = pixels[y * w + x]
+                val r = (px ushr 16) and 0xFF
+                val g = (px ushr 8) and 0xFF
+                val b = px and 0xFF
+                val lum = (r * 77 + g * 150 + b * 29) shr 8
+                if (lum > 240 && drawn < 18) {
+                    val arm = min(w, h) * 0.026f
+                    starPaint.strokeWidth = max(2f, arm * 0.09f)
+                    canvas.drawLine(x - arm, y.toFloat(), x + arm, y.toFloat(), starPaint)
+                    canvas.drawLine(x.toFloat(), y - arm, x.toFloat(), y + arm, starPaint)
+                    drawn++
+                }
+            }
+        }
     }
 
     private fun applyHighlightBloom(canvas: Canvas, bitmap: Bitmap, amount: Float) {

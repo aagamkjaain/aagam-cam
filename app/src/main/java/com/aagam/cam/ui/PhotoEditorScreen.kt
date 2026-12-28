@@ -5,6 +5,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -259,6 +260,12 @@ fun PhotoEditorScreen(
                     onChange = { v -> viewModel.updateFilterSettings { it.copy(bloom = v) } },
                 )
                 AdjustmentSlider(
+                    label = "Halation",
+                    value = state.filterSettings.halation,
+                    range = 0f..1f,
+                    onChange = { v -> viewModel.updateFilterSettings { it.copy(halation = v) } },
+                )
+                AdjustmentSlider(
                     label = "Chroma",
                     value = state.filterSettings.chromaticAberration,
                     range = 0f..1f,
@@ -283,7 +290,10 @@ fun PhotoEditorScreen(
                     onChange = { v -> viewModel.updateFilterSettings { it.copy(vignette = v) } },
                 )
                 Spacer(modifier = Modifier.height(6.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
                     ToggleChip(
                         label = "Date: ${state.filterSettings.dateStampStyle.label}",
                         active = state.filterSettings.dateStampStyle != DateStampStyle.OFF,
@@ -293,6 +303,20 @@ fun PhotoEditorScreen(
                         label = "Frame: ${state.filterSettings.printFrameStyle.label}",
                         active = state.filterSettings.printFrameStyle != PrintFrameStyle.NONE,
                         onClick = viewModel::cyclePrintFrameStyle,
+                    )
+                    ToggleChip(
+                        label = "Fisheye",
+                        active = state.filterSettings.fisheye,
+                        onClick = {
+                            viewModel.updateFilterSettings { it.copy(fisheye = !it.fisheye) }
+                        },
+                    )
+                    ToggleChip(
+                        label = "Kira",
+                        active = state.filterSettings.kiraSparkle,
+                        onClick = {
+                            viewModel.updateFilterSettings { it.copy(kiraSparkle = !it.kiraSparkle) }
+                        },
                     )
                 }
             }
