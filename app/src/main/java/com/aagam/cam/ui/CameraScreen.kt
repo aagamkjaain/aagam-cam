@@ -97,8 +97,10 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import com.aagam.cam.R
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -141,6 +143,7 @@ fun CameraScreen(
     var activeRecording by remember { mutableStateOf<Recording?>(null) }
     var liveFrame by remember { mutableStateOf<ImageBitmap?>(null) }
     val analysisExecutor = remember { Executors.newSingleThreadExecutor() }
+    val liveFrameFont = remember { FontFamily(Font(R.font.martian_mono)) }
 
     val liveColorFilter = remember(
         state.selectedProfile,
@@ -672,8 +675,8 @@ fun CameraScreen(
                         Text(
                             text = dateText,
                             color = stampColor,
-                            fontSize = 14.sp,
-                            fontFamily = FontFamily.Monospace,
+                            fontSize = 13.sp,
+                            fontFamily = liveFrameFont,
                             fontWeight = FontWeight.Bold,
                             modifier = Modifier
                                 .align(Alignment.BottomEnd)

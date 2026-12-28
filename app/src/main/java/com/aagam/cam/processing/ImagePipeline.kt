@@ -69,6 +69,7 @@ object ImagePipeline {
         settings: FilterSettings,
         aspectRatio: AspectRatioOption? = null,
         customLut: CubeLut? = null,
+        stampTypeface: Typeface? = null,
         maxDimension: Int = 2400,
     ): Bitmap {
         val cropped = if (aspectRatio != null) {
@@ -126,11 +127,11 @@ object ImagePipeline {
         }
 
         if (settings.dateStampStyle != DateStampStyle.OFF) {
-            drawDateStamp(canvas, width, height, settings.dateStampStyle)
+            drawDateStamp(canvas, width, height, settings.dateStampStyle, stampTypeface)
         }
 
         return if (settings.printFrameStyle != PrintFrameStyle.NONE) {
-            val framed = wrapInPrintFrame(output, settings.printFrameStyle)
+            val framed = wrapInPrintFrame(output, settings.printFrameStyle, stampTypeface)
             output.recycle()
             framed
         } else {
@@ -308,6 +309,7 @@ object ImagePipeline {
         width: Int,
         height: Int,
         style: DateStampStyle,
+        stampTypeface: Typeface?,
     ) {
         val dateText = SimpleDateFormat(style.pattern, Locale.US)
             .format(Date())
@@ -332,7 +334,7 @@ object ImagePipeline {
         val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = textColor
             this.textSize = textSize
-            typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+            typeface = stampTypeface ?: Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
             textAlign = Paint.Align.RIGHT
             letterSpacing = 0.08f
             setShadowLayer(textSize * 0.22f, 0f, 0f, glowColor)
@@ -340,7 +342,11 @@ object ImagePipeline {
         canvas.drawText(dateText, width - marginX, height - marginY, paint)
     }
 
-    private fun wrapInPrintFrame(photo: Bitmap, frameStyle: PrintFrameStyle): Bitmap {
+    private fun wrapInPrintFrame(
+        photo: Bitmap,
+        frameStyle: PrintFrameStyle,
+        stampTypeface: Typeface?,
+    ): Bitmap {
         val sidePad = (photo.width * 0.06f).roundToInt().coerceAtLeast(24)
         val topPad = sidePad
         val bottomPad = (photo.height * 0.15f).roundToInt().coerceAtLeast(sidePad * 2)
@@ -409,7 +415,7 @@ object ImagePipeline {
         val captionPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = textColor
             textSize = max(18f, bottomPad * 0.20f)
-            typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+            typeface = stampTypeface ?: Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
             textAlign = Paint.Align.CENTER
             letterSpacing = 0.12f
         }

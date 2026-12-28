@@ -3,8 +3,11 @@ package com.aagam.cam.ui
 import android.app.Application
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.Typeface
 import android.net.Uri
 import android.provider.OpenableColumns
+import androidx.core.content.res.ResourcesCompat
+import com.aagam.cam.R
 import org.json.JSONArray
 import org.json.JSONObject
 import androidx.camera.core.CameraSelector
@@ -94,6 +97,9 @@ class AagamCamViewModel(application: Application) : AndroidViewModel(application
     private val pendingBoothFrames = mutableListOf<Bitmap>()
     private val prefs by lazy {
         getApplication<Application>().getSharedPreferences("aagam_cam_presets", Context.MODE_PRIVATE)
+    }
+    private val retroTypeface: Typeface? by lazy {
+        runCatching { ResourcesCompat.getFont(getApplication(), R.font.martian_mono) }.getOrNull()
     }
 
     init {
@@ -404,6 +410,7 @@ class AagamCamViewModel(application: Application) : AndroidViewModel(application
                         settings = snapshot.filterSettings,
                         aspectRatio = snapshot.aspectRatio,
                         customLut = snapshot.selectedLut,
+                        stampTypeface = retroTypeface,
                         maxDimension = if (framesToProcess.size > 1) 1200 else 2400,
                     )
                     frame.recycle()
@@ -614,6 +621,7 @@ class AagamCamViewModel(application: Application) : AndroidViewModel(application
                     settings = snapshot.filterSettings,
                     aspectRatio = null,
                     customLut = snapshot.selectedLut,
+                    stampTypeface = retroTypeface,
                     maxDimension = 2400,
                 )
                 val uri = MediaStoreSaver.saveBitmap(
