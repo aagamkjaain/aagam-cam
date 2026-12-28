@@ -1,7 +1,13 @@
 package com.aagam.cam.ui
 
+import android.Manifest
+import android.content.ContentValues
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Matrix
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
 import android.view.ViewGroup
 import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
@@ -12,6 +18,13 @@ import androidx.camera.core.ImageCaptureException
 import androidx.camera.core.ImageProxy
 import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
+import androidx.camera.video.MediaStoreOutputOptions
+import androidx.camera.video.Quality
+import androidx.camera.video.QualitySelector
+import androidx.camera.video.Recorder
+import androidx.camera.video.Recording
+import androidx.camera.video.VideoCapture
+import androidx.camera.video.VideoRecordEvent
 import androidx.camera.view.PreviewView
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
@@ -124,6 +137,8 @@ fun CameraScreen(
     var showCameraShelf by remember { mutableStateOf(false) }
     var boundCamera by remember { mutableStateOf<Camera?>(null) }
     var imageCapture by remember { mutableStateOf<ImageCapture?>(null) }
+    var videoCapture by remember { mutableStateOf<VideoCapture<Recorder>?>(null) }
+    var activeRecording by remember { mutableStateOf<Recording?>(null) }
     var liveFrame by remember { mutableStateOf<ImageBitmap?>(null) }
     val analysisExecutor = remember { Executors.newSingleThreadExecutor() }
 
@@ -151,7 +166,7 @@ fun CameraScreen(
         }
     }
 
-    LaunchedEffect(hasCameraPermission, state.lensFacing) {
+    LaunchedEffect(hasCameraPermission, state.lensFacing, state.captureMode) {
         if (!hasCameraPermission) return@LaunchedEffect
         liveFrame = null
         val mainExecutor = ContextCompat.getMainExecutor(context)
@@ -161,9 +176,6 @@ fun CameraScreen(
             val preview = Preview.Builder().build().also {
                 it.surfaceProvider = previewView.surfaceProvider
             }
-            val capture = ImageCapture.Builder()
-                .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
-                .build()
 
             val mirror = state.lensFacing == CameraSelector.LENS_FACING_FRONT
             val analysis = ImageAnalysis.Builder()
@@ -190,15 +202,36 @@ fun CameraScreen(
 
             try {
                 cameraProvider.unbindAll()
-                val camera = cameraProvider.bindToLifecycle(
-                    lifecycleOwner,
-                    selector,
-                    preview,
-                    capture,
-                    analysis,
-                )
-                boundCamera = camera
-                imageCapture = capture
+                if (state.captureMode == CaptureMode.VIDEO) {
+                    val recorder = Recorder.Builder()
+                        .setQualitySelector(QualitySelector.from(Quality.HD))
+                        .build()
+                    val vCapture = VideoCapture.withOutput(recorder)
+                    val camera = cameraProvider.bindToLifecycle(
+                        lifecycleOwner,
+                        selector,
+                        preview,
+                        vCapture,
+                        analysis,
+                    )
+                    boundCamera = camera
+                    videoCapture = vCapture
+                    imageCapture = null
+                } else {
+                    val capture = ImageCapture.Builder()
+                        .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
+                        .build()
+                    val camera = cameraProvider.bindToLifecycle(
+                        lifecycleOwner,
+                        selector,
+                        preview,
+                        capture,
+                        analysis,
+                    )
+                    boundCamera = camera
+                    imageCapture = capture
+                    videoCapture = null
+                }
             } catch (e: Exception) {
                 viewModel.onCaptureFailed("Camera unavailable: ${e.localizedMessage}")
             }
@@ -227,6 +260,7 @@ fun CameraScreen(
 
     DisposableEffect(Unit) {
         onDispose {
+            activeRecording?.stop()
             boundCamera = null
             analysisExecutor.shutdown()
         }
@@ -403,6 +437,7 @@ fun CameraScreen(
             onCycleFlash = viewModel::cycleFlashMode,
             onCycleAspect = viewModel::cycleAspectRatio,
             onCycleBooth = viewModel::cycleBoothMode,
+            onToggleVideoMode = viewModel::toggleCaptureMode,
             onCycleTimer = viewModel::cycleTimer,
             onToggleGrid = viewModel::toggleGrid,
             onToggleMinimal = viewModel::toggleMinimalMode,
@@ -546,7 +581,30 @@ fun CameraScreen(
                         }
                     }
 
-                    if (state.boothShotIndex > 0 && state.boothMode.shotCount > 1) {
+                    if (state.captureMode == CaptureMode.VIDEO) {
+                        val mins = state.recordingSeconds / 60
+                        val secs = state.recordingSeconds % 60
+                        Surface(
+                            color = Color.Black.copy(alpha = 0.65f),
+                            shape = RoundedCornerShape(8.dp),
+                            modifier = Modifier
+                                .align(Alignment.BottomStart)
+                                .padding(12.dp),
+                        ) {
+                            Text(
+                                text = if (state.isRecording) {
+                                    "● REC %02d:%02d".format(mins, secs)
+                                } else {
+                                    "CAMCORDER • STBY"
+                                },
+                                color = if (state.isRecording) Color(0xFFEF4444) else Color(0xFFD4D4D8),
+                                fontSize = 12.sp,
+                                fontFamily = FontFamily.Monospace,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                            )
+                        }
+                    } else if (state.boothShotIndex > 0 && state.boothMode.shotCount > 1) {
                         Surface(
                             color = Color.Black.copy(alpha = 0.65f),
                             shape = RoundedCornerShape(8.dp),
@@ -736,7 +794,7 @@ fun CameraScreen(
                         }
                     }
 
-                    // Two-stage brushed metallic shutter button
+                    // Two-stage brushed metallic shutter / REC button
                     Box(
                         modifier = Modifier
                             .size(76.dp)
@@ -748,47 +806,113 @@ fun CameraScreen(
                             )
                             .border(2.5.dp, Color(0xFFD4D4DC), CircleShape)
                             .clickable(enabled = hasCameraPermission && !state.isCapturing) {
-                                val capture = imageCapture ?: return@clickable
                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                fun snapOne() {
-                                    capture.takePicture(
-                                        ContextCompat.getMainExecutor(context),
-                                        object : ImageCapture.OnImageCapturedCallback() {
-                                            override fun onCaptureSuccess(image: ImageProxy) {
-                                                val bmp = imageProxyToBitmap(
-                                                    image = image,
-                                                    mirror = state.lensFacing == CameraSelector.LENS_FACING_FRONT,
-                                                )
-                                                image.close()
-                                                viewModel.handleCapturedBitmap(bmp) { snapOne() }
-                                            }
+                                if (state.captureMode == CaptureMode.VIDEO) {
+                                    val rec = activeRecording
+                                    if (rec != null) {
+                                        rec.stop()
+                                        activeRecording = null
+                                        return@clickable
+                                    }
+                                    val vCapture = videoCapture ?: return@clickable
+                                    val ts = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+                                    val values = ContentValues().apply {
+                                        put(MediaStore.Video.Media.DISPLAY_NAME, "AAGAM_VHS_$ts.mp4")
+                                        put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
+                                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                                            put(
+                                                MediaStore.Video.Media.RELATIVE_PATH,
+                                                "${Environment.DIRECTORY_MOVIES}/AagamCam",
+                                            )
+                                        }
+                                    }
+                                    val outputOpts = MediaStoreOutputOptions.Builder(
+                                        context.contentResolver,
+                                        MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
+                                    ).setContentValues(values).build()
 
-                                            override fun onError(exception: ImageCaptureException) {
-                                                viewModel.onCaptureFailed(
-                                                    "Capture failed: ${exception.localizedMessage}",
+                                    val hasAudio = ContextCompat.checkSelfPermission(
+                                        context,
+                                        Manifest.permission.RECORD_AUDIO,
+                                    ) == PackageManager.PERMISSION_GRANTED
+
+                                    val pending = vCapture.output
+                                        .prepareRecording(context, outputOpts)
+                                        .apply {
+                                            if (hasAudio) withAudioEnabled()
+                                        }
+
+                                    activeRecording = pending.start(ContextCompat.getMainExecutor(context)) { event ->
+                                        when (event) {
+                                            is VideoRecordEvent.Start -> viewModel.onRecordingStarted()
+                                            is VideoRecordEvent.Finalize -> {
+                                                activeRecording = null
+                                                viewModel.onRecordingFinished(
+                                                    saved = !event.hasError(),
+                                                    message = if (event.hasError()) {
+                                                        "Recording error (${event.error})"
+                                                    } else {
+                                                        null
+                                                    },
                                                 )
                                             }
-                                        },
-                                    )
+                                        }
+                                    }
+                                } else {
+                                    val capture = imageCapture ?: return@clickable
+                                    fun snapOne() {
+                                        capture.takePicture(
+                                            ContextCompat.getMainExecutor(context),
+                                            object : ImageCapture.OnImageCapturedCallback() {
+                                                override fun onCaptureSuccess(image: ImageProxy) {
+                                                    val bmp = imageProxyToBitmap(
+                                                        image = image,
+                                                        mirror = state.lensFacing == CameraSelector.LENS_FACING_FRONT,
+                                                    )
+                                                    image.close()
+                                                    viewModel.handleCapturedBitmap(bmp) { snapOne() }
+                                                }
+
+                                                override fun onError(exception: ImageCaptureException) {
+                                                    viewModel.onCaptureFailed(
+                                                        "Capture failed: ${exception.localizedMessage}",
+                                                    )
+                                                }
+                                            },
+                                        )
+                                    }
+                                    viewModel.triggerCapture { snapOne() }
                                 }
-                                viewModel.triggerCapture { snapOne() }
                             },
                         contentAlignment = Alignment.Center,
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(56.dp)
-                                .clip(CircleShape)
+                                .size(if (state.isRecording) 28.dp else 56.dp)
+                                .clip(if (state.isRecording) RoundedCornerShape(6.dp) else CircleShape)
                                 .background(
                                     Brush.verticalGradient(
-                                        colors = if (state.isCapturing) {
-                                            listOf(Color(0xFFFBBF24), Color(0xFFD97706))
-                                        } else {
-                                            listOf(Color(0xFFF4F4F5), Color(0xFFA1A1AA))
+                                        colors = when {
+                                            state.captureMode == CaptureMode.VIDEO -> listOf(
+                                                Color(0xFFEF4444),
+                                                Color(0xFFB91C1C),
+                                            )
+                                            state.isCapturing -> listOf(
+                                                Color(0xFFFBBF24),
+                                                Color(0xFFD97706),
+                                            )
+                                            else -> listOf(
+                                                Color(0xFFF4F4F5),
+                                                Color(0xFFA1A1AA),
+                                            )
                                         },
                                     ),
                                 )
-                                .border(1.dp, Color(0xFF18181B), CircleShape),
+                                .border(
+                                    1.dp,
+                                    Color(0xFF18181B),
+                                    if (state.isRecording) RoundedCornerShape(6.dp) else CircleShape,
+                                ),
                         )
                     }
 
@@ -820,6 +944,7 @@ private fun TopCameraBar(
     onCycleFlash: () -> Unit,
     onCycleAspect: () -> Unit,
     onCycleBooth: () -> Unit,
+    onToggleVideoMode: () -> Unit,
     onCycleTimer: () -> Unit,
     onToggleGrid: () -> Unit,
     onToggleMinimal: () -> Unit,
@@ -895,6 +1020,24 @@ private fun TopCameraBar(
                 Text(
                     text = state.boothMode.label,
                     color = if (state.boothMode == BoothMode.SINGLE) Color(0xFFA1A1AA) else Color(0xFFFACC15),
+                    fontSize = 11.sp,
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp),
+                )
+            }
+
+            Spacer(modifier = Modifier.width(6.dp))
+
+            Surface(
+                color = if (state.captureMode == CaptureMode.VIDEO) Color(0xFF3F1D1D) else Color(0xFF1A1A20),
+                border = if (state.captureMode == CaptureMode.VIDEO) BorderStroke(1.dp, Color(0xFFEF4444)) else null,
+                shape = RoundedCornerShape(6.dp),
+                modifier = Modifier.clickable { onToggleVideoMode() },
+            ) {
+                Text(
+                    text = if (state.captureMode == CaptureMode.VIDEO) "REC" else "CAM",
+                    color = if (state.captureMode == CaptureMode.VIDEO) Color(0xFFEF4444) else Color(0xFFA1A1AA),
                     fontSize = 11.sp,
                     fontFamily = FontFamily.Monospace,
                     fontWeight = FontWeight.Bold,

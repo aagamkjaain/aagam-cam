@@ -50,9 +50,13 @@ class MainActivity : ComponentActivity() {
             }
 
             val permissionLauncher = rememberLauncherForActivityResult(
-                contract = ActivityResultContracts.RequestPermission(),
-            ) { granted ->
-                hasCameraPermission = granted
+                contract = ActivityResultContracts.RequestMultiplePermissions(),
+            ) { results ->
+                hasCameraPermission = results[Manifest.permission.CAMERA] == true ||
+                    ContextCompat.checkSelfPermission(
+                        this,
+                        Manifest.permission.CAMERA,
+                    ) == PackageManager.PERMISSION_GRANTED
             }
 
             val galleryPicker = rememberLauncherForActivityResult(
@@ -81,7 +85,12 @@ class MainActivity : ComponentActivity() {
 
             LaunchedEffect(Unit) {
                 if (!hasCameraPermission) {
-                    permissionLauncher.launch(Manifest.permission.CAMERA)
+                    permissionLauncher.launch(
+                        arrayOf(
+                            Manifest.permission.CAMERA,
+                            Manifest.permission.RECORD_AUDIO,
+                        ),
+                    )
                 }
             }
 
@@ -151,7 +160,12 @@ class MainActivity : ComponentActivity() {
                                 state = state,
                                 hasCameraPermission = hasCameraPermission,
                                 onRequestPermission = {
-                                    permissionLauncher.launch(Manifest.permission.CAMERA)
+                                    permissionLauncher.launch(
+                                        arrayOf(
+                                            Manifest.permission.CAMERA,
+                                            Manifest.permission.RECORD_AUDIO,
+                                        ),
+                                    )
                                 },
                                 onOpenGalleryPicker = {
                                     galleryPicker.launch(

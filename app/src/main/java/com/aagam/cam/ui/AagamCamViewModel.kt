@@ -32,6 +32,11 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+enum class CaptureMode(val label: String) {
+    PHOTO("PHOTO"),
+    VIDEO("VIDEO"),
+}
+
 data class AagamCamUiState(
     val selectedProfile: CameraProfile = CameraProfiles.all.first(),
     val filterSettings: FilterSettings = FilterSettings(
@@ -41,6 +46,9 @@ data class AagamCamUiState(
         chromaticAberration = CameraProfiles.all.first().defaultChromaticAberration,
     ),
     val aspectRatio: AspectRatioOption = AspectRatioOption.RATIO_4_3,
+    val captureMode: CaptureMode = CaptureMode.PHOTO,
+    val isRecording: Boolean = false,
+    val recordingSeconds: Long = 0L,
     val flashMode: FlashModeOption = FlashModeOption.OFF,
     val timerOption: TimerOption = TimerOption.OFF,
     val boothMode: BoothMode = BoothMode.SINGLE,
@@ -70,6 +78,7 @@ class AagamCamViewModel(application: Application) : AndroidViewModel(application
     val uiState: StateFlow<AagamCamUiState> = _uiState.asStateFlow()
 
     private var timerJob: Job? = null
+    private var recordingTimerJob: Job? = null
     private val pendingBoothFrames = mutableListOf<Bitmap>()
 
     fun selectProfile(profile: CameraProfile) {
@@ -144,6 +153,51 @@ class AagamCamViewModel(application: Application) : AndroidViewModel(application
 
     fun toggleMinimalMode() {
         _uiState.update { it.copy(minimalMode = !it.minimalMode) }
+    }
+
+    fun toggleCaptureMode() {
+        if (_uiState.value.isRecording || _uiState.value.isCapturing) return
+        _uiState.update { state ->
+            val next = if (state.captureMode == CaptureMode.PHOTO) {
+                CaptureMode.VIDEO
+            } else {
+                CaptureMode.PHOTO
+            }
+            state.copy(
+                captureMode = next,
+                statusMessage = if (next == CaptureMode.VIDEO) {
+                    "Camcorder Video Mode"
+                } else {
+                    "Photo Mode"
+                },
+            )
+        }
+    }
+
+    fun onRecordingStarted() {
+        recordingTimerJob?.cancel()
+        _uiState.update { it.copy(isRecording = true, recordingSeconds = 0L) }
+        recordingTimerJob = viewModelScope.launch {
+            while (true) {
+                delay(1000L)
+                _uiState.update { it.copy(recordingSeconds = it.recordingSeconds + 1L) }
+            }
+        }
+    }
+
+    fun onRecordingFinished(saved: Boolean, message: String? = null) {
+        recordingTimerJob?.cancel()
+        _uiState.update {
+            it.copy(
+                isRecording = false,
+                recordingSeconds = 0L,
+                statusMessage = message ?: if (saved) {
+                    "Video saved to Movies/AagamCam"
+                } else {
+                    "Video recording failed"
+                },
+            )
+        }
     }
 
     fun cycleBoothMode() {
