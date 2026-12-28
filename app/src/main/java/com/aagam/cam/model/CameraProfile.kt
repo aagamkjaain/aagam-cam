@@ -31,6 +31,15 @@ enum class DateStampStyle(val label: String, val pattern: String) {
     FILM_TEXT("DEC 28", "MMM dd ''yy"),
 }
 
+enum class PrintFrameStyle(val label: String) {
+    NONE("Off"),
+    WHITE("White"),
+    BLACK("Black"),
+    GOLD("Gold"),
+    SAKURA_RED("Sakura"),
+    ROUND("Round"),
+}
+
 enum class CameraCategory(val label: String) {
     DIGICAM("Digicam"),
     SPECIAL("Special"),
@@ -65,7 +74,7 @@ data class FilterSettings(
     val bloom: Float = 0.20f,
     val chromaticAberration: Float = 0.15f,
     val dateStampStyle: DateStampStyle = DateStampStyle.CLASSIC_LCD,
-    val printFrameEnabled: Boolean = false,
+    val printFrameStyle: PrintFrameStyle = PrintFrameStyle.NONE,
 )
 
 object CameraProfiles {

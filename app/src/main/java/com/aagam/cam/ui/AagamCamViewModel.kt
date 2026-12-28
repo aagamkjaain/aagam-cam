@@ -13,6 +13,7 @@ import com.aagam.cam.model.CameraProfiles
 import com.aagam.cam.model.DateStampStyle
 import com.aagam.cam.model.FilterSettings
 import com.aagam.cam.model.FlashModeOption
+import com.aagam.cam.model.PrintFrameStyle
 import com.aagam.cam.model.TimerOption
 import com.aagam.cam.processing.BoothMode
 import com.aagam.cam.processing.CubeLut
@@ -124,6 +125,14 @@ class AagamCamViewModel(application: Application) : AndroidViewModel(application
         _uiState.update { state ->
             val next = values[(values.indexOf(state.filterSettings.dateStampStyle) + 1) % values.size]
             state.copy(filterSettings = state.filterSettings.copy(dateStampStyle = next))
+        }
+    }
+
+    fun cyclePrintFrameStyle() {
+        val values = PrintFrameStyle.entries
+        _uiState.update { state ->
+            val next = values[(values.indexOf(state.filterSettings.printFrameStyle) + 1) % values.size]
+            state.copy(filterSettings = state.filterSettings.copy(printFrameStyle = next))
         }
     }
 

@@ -6,16 +6,19 @@ import android.graphics.Color
 import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
 import android.graphics.RadialGradient
 import android.graphics.Rect
+import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
 import com.aagam.cam.model.AspectRatioOption
 import com.aagam.cam.model.CameraProfile
 import com.aagam.cam.model.DateStampStyle
 import com.aagam.cam.model.FilterSettings
+import com.aagam.cam.model.PrintFrameStyle
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -126,8 +129,8 @@ object ImagePipeline {
             drawDateStamp(canvas, width, height, settings.dateStampStyle)
         }
 
-        return if (settings.printFrameEnabled) {
-            val framed = wrapInPrintFrame(output)
+        return if (settings.printFrameStyle != PrintFrameStyle.NONE) {
+            val framed = wrapInPrintFrame(output, settings.printFrameStyle)
             output.recycle()
             framed
         } else {
@@ -337,36 +340,86 @@ object ImagePipeline {
         canvas.drawText(dateText, width - marginX, height - marginY, paint)
     }
 
-    private fun wrapInPrintFrame(photo: Bitmap): Bitmap {
-        val sidePad = (photo.width * 0.055f).roundToInt().coerceAtLeast(24)
+    private fun wrapInPrintFrame(photo: Bitmap, frameStyle: PrintFrameStyle): Bitmap {
+        val sidePad = (photo.width * 0.06f).roundToInt().coerceAtLeast(24)
         val topPad = sidePad
-        val bottomPad = (photo.height * 0.14f).roundToInt().coerceAtLeast(sidePad * 2)
+        val bottomPad = (photo.height * 0.15f).roundToInt().coerceAtLeast(sidePad * 2)
 
         val totalW = photo.width + sidePad * 2
         val totalH = photo.height + topPad + bottomPad
 
+        val bgColor = when (frameStyle) {
+            PrintFrameStyle.WHITE, PrintFrameStyle.ROUND -> Color.rgb(247, 245, 240)
+            PrintFrameStyle.BLACK -> Color.rgb(20, 20, 24)
+            PrintFrameStyle.GOLD -> Color.rgb(212, 175, 95)
+            PrintFrameStyle.SAKURA_RED -> Color.rgb(246, 214, 222)
+            PrintFrameStyle.NONE -> Color.rgb(247, 245, 240)
+        }
+        val strokeColor = when (frameStyle) {
+            PrintFrameStyle.BLACK -> Color.rgb(55, 55, 62)
+            PrintFrameStyle.GOLD -> Color.rgb(160, 125, 45)
+            PrintFrameStyle.SAKURA_RED -> Color.rgb(218, 122, 148)
+            else -> Color.rgb(220, 217, 210)
+        }
+        val textColor = when (frameStyle) {
+            PrintFrameStyle.BLACK -> Color.rgb(185, 185, 195)
+            PrintFrameStyle.GOLD -> Color.rgb(68, 52, 16)
+            PrintFrameStyle.SAKURA_RED -> Color.rgb(164, 48, 82)
+            else -> Color.rgb(120, 116, 110)
+        }
+
         val framed = Bitmap.createBitmap(totalW, totalH, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(framed)
-        canvas.drawColor(Color.rgb(247, 245, 240))
+        canvas.drawColor(bgColor)
 
-        val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.rgb(220, 217, 210)
-            style = Paint.Style.STROKE
-            strokeWidth = 2f
+        val dstRect = RectF(
+            sidePad.toFloat(),
+            topPad.toFloat(),
+            (sidePad + photo.width).toFloat(),
+            (topPad + photo.height).toFloat(),
+        )
+
+        if (frameStyle == PrintFrameStyle.ROUND) {
+            val cornerRadius = min(photo.width, photo.height) * 0.12f
+            val path = Path().apply {
+                addRoundRect(dstRect, cornerRadius, cornerRadius, Path.Direction.CW)
+            }
+            canvas.save()
+            canvas.clipPath(path)
+            canvas.drawBitmap(photo, null, dstRect, null)
+            canvas.restore()
+
+            val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = strokeColor
+                style = Paint.Style.STROKE
+                strokeWidth = 3f
+            }
+            canvas.drawRoundRect(dstRect, cornerRadius, cornerRadius, borderPaint)
+        } else {
+            val dst = Rect(sidePad, topPad, sidePad + photo.width, topPad + photo.height)
+            canvas.drawBitmap(photo, null, dst, null)
+            val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = strokeColor
+                style = Paint.Style.STROKE
+                strokeWidth = 3f
+            }
+            canvas.drawRect(dst, borderPaint)
         }
-        val dst = Rect(sidePad, topPad, sidePad + photo.width, topPad + photo.height)
-        canvas.drawBitmap(photo, null, dst, null)
-        canvas.drawRect(dst, borderPaint)
 
         val captionPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.rgb(120, 116, 110)
+            color = textColor
             textSize = max(18f, bottomPad * 0.20f)
-            typeface = Typeface.create(Typeface.MONOSPACE, Typeface.NORMAL)
+            typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
             textAlign = Paint.Align.CENTER
             letterSpacing = 0.12f
         }
+        val caption = when (frameStyle) {
+            PrintFrameStyle.SAKURA_RED -> "AAGAM CAM • SAKURA"
+            PrintFrameStyle.GOLD -> "AAGAM CAM • GOLD"
+            else -> "AAGAM CAM"
+        }
         canvas.drawText(
-            "AAGAM CAM",
+            caption,
             totalW / 2f,
             totalH - bottomPad * 0.36f,
             captionPaint,

@@ -52,6 +52,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.aagam.cam.model.CameraProfiles
 import com.aagam.cam.model.DateStampStyle
+import com.aagam.cam.model.PrintFrameStyle
 import com.aagam.cam.processing.ImagePipeline
 
 @Composable
@@ -161,13 +162,18 @@ fun PhotoEditorScreen(
                 .padding(16.dp),
             contentAlignment = Alignment.Center,
         ) {
+            val frameStyle = state.filterSettings.printFrameStyle
+            val frameBg = when (frameStyle) {
+                PrintFrameStyle.WHITE, PrintFrameStyle.ROUND -> Color(0xFFF7F5F0)
+                PrintFrameStyle.BLACK -> Color(0xFF141418)
+                PrintFrameStyle.GOLD -> Color(0xFFD4AF5F)
+                PrintFrameStyle.SAKURA_RED -> Color(0xFFF6D6DE)
+                PrintFrameStyle.NONE -> Color.Transparent
+            }
+            val hasFrame = !holdingCompare && frameStyle != PrintFrameStyle.NONE
             Surface(
-                color = if (!holdingCompare && state.filterSettings.printFrameEnabled) {
-                    Color(0xFFF7F5F0)
-                } else {
-                    Color.Transparent
-                },
-                shape = RoundedCornerShape(6.dp),
+                color = if (hasFrame) frameBg else Color.Transparent,
+                shape = RoundedCornerShape(if (frameStyle == PrintFrameStyle.ROUND) 20.dp else 6.dp),
             ) {
                 Image(
                     bitmap = imageBitmap,
@@ -175,10 +181,10 @@ fun PhotoEditorScreen(
                     colorFilter = colorFilter,
                     contentScale = ContentScale.Fit,
                     modifier = Modifier.padding(
-                        start = if (!holdingCompare && state.filterSettings.printFrameEnabled) 14.dp else 0.dp,
-                        end = if (!holdingCompare && state.filterSettings.printFrameEnabled) 14.dp else 0.dp,
-                        top = if (!holdingCompare && state.filterSettings.printFrameEnabled) 14.dp else 0.dp,
-                        bottom = if (!holdingCompare && state.filterSettings.printFrameEnabled) 36.dp else 0.dp,
+                        start = if (hasFrame) 14.dp else 0.dp,
+                        end = if (hasFrame) 14.dp else 0.dp,
+                        top = if (hasFrame) 14.dp else 0.dp,
+                        bottom = if (hasFrame) 36.dp else 0.dp,
                     ),
                 )
             }
@@ -266,13 +272,9 @@ fun PhotoEditorScreen(
                         onClick = viewModel::cycleDateStampStyle,
                     )
                     ToggleChip(
-                        label = "Print Frame",
-                        active = state.filterSettings.printFrameEnabled,
-                        onClick = {
-                            viewModel.updateFilterSettings {
-                                it.copy(printFrameEnabled = !it.printFrameEnabled)
-                            }
-                        },
+                        label = "Frame: ${state.filterSettings.printFrameStyle.label}",
+                        active = state.filterSettings.printFrameStyle != PrintFrameStyle.NONE,
+                        onClick = viewModel::cyclePrintFrameStyle,
                     )
                 }
             }

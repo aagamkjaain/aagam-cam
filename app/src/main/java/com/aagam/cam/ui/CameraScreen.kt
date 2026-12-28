@@ -95,6 +95,7 @@ import com.aagam.cam.model.CameraCategory
 import com.aagam.cam.model.CameraProfiles
 import com.aagam.cam.model.DateStampStyle
 import com.aagam.cam.model.FlashModeOption
+import com.aagam.cam.model.PrintFrameStyle
 import com.aagam.cam.processing.BoothMode
 import com.aagam.cam.processing.ImagePipeline
 import java.text.SimpleDateFormat
@@ -621,11 +622,7 @@ fun CameraScreen(
                 onExposureChange = viewModel::setExposureOffset,
                 onZoomChange = viewModel::setZoomRatio,
                 onCycleDateStamp = viewModel::cycleDateStampStyle,
-                onTogglePrintFrame = {
-                    viewModel.updateFilterSettings {
-                        it.copy(printFrameEnabled = !it.printFrameEnabled)
-                    }
-                },
+                onCyclePrintFrame = viewModel::cyclePrintFrameStyle,
             )
         }
 
@@ -938,7 +935,7 @@ private fun QuickControlsDrawer(
     onExposureChange: (Float) -> Unit,
     onZoomChange: (Float) -> Unit,
     onCycleDateStamp: () -> Unit,
-    onTogglePrintFrame: () -> Unit,
+    onCyclePrintFrame: () -> Unit,
 ) {
     Surface(
         color = Color(0xFF15151A),
@@ -975,9 +972,9 @@ private fun QuickControlsDrawer(
                     onClick = onCycleDateStamp,
                 )
                 ToggleChip(
-                    label = "Print Frame",
-                    active = state.filterSettings.printFrameEnabled,
-                    onClick = onTogglePrintFrame,
+                    label = "Frame: ${state.filterSettings.printFrameStyle.label}",
+                    active = state.filterSettings.printFrameStyle != PrintFrameStyle.NONE,
+                    onClick = onCyclePrintFrame,
                 )
             }
         }
