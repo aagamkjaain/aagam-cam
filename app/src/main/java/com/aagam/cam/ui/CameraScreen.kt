@@ -542,6 +542,27 @@ fun CameraScreen(
                         )
                     }
 
+                    // Subtle LCD glass sheen & micro-scan texture
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        drawRect(
+                            brush = Brush.verticalGradient(
+                                0f to Color.White.copy(alpha = 0.06f),
+                                0.14f to Color.Transparent,
+                                1f to Color.Transparent,
+                            ),
+                        )
+                        var y = 0f
+                        while (y < size.height) {
+                            drawLine(
+                                color = Color.Black.copy(alpha = 0.05f),
+                                start = Offset(0f, y),
+                                end = Offset(size.width, y),
+                                strokeWidth = 1f,
+                            )
+                            y += 4f
+                        }
+                    }
+
                     // Live VHS scanlines preview
                     if (state.selectedProfile.scanlines) {
                         Canvas(modifier = Modifier.fillMaxSize()) {
@@ -760,6 +781,24 @@ fun CameraScreen(
                             }
                         }
                     }
+                    if (showControlsDrawer) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .fillMaxWidth()
+                                .padding(horizontal = 8.dp, vertical = 8.dp),
+                        ) {
+                            QuickControlsDrawer(
+                                state = state,
+                                onExposureChange = viewModel::setExposureOffset,
+                                onZoomChange = viewModel::setZoomRatio,
+                                onCycleDateStamp = viewModel::cycleDateStampStyle,
+                                onCyclePrintFrame = viewModel::cyclePrintFrameStyle,
+                                onCycleLightLeak = viewModel::cycleLightLeakStyle,
+                                onToggleSound = viewModel::toggleSound,
+                            )
+                        }
+                    }
                 }
             } else {
                 PermissionCard(
@@ -767,18 +806,6 @@ fun CameraScreen(
                     onOpenGalleryPicker = onOpenGalleryPicker,
                 )
             }
-        }
-
-        if (showControlsDrawer) {
-            QuickControlsDrawer(
-                state = state,
-                onExposureChange = viewModel::setExposureOffset,
-                onZoomChange = viewModel::setZoomRatio,
-                onCycleDateStamp = viewModel::cycleDateStampStyle,
-                onCyclePrintFrame = viewModel::cyclePrintFrameStyle,
-                onCycleLightLeak = viewModel::cycleLightLeakStyle,
-                onToggleSound = viewModel::toggleSound,
-            )
         }
 
         // Leatherette lower camera deck
@@ -1211,32 +1238,70 @@ private fun QuickControlsDrawer(
     onToggleSound: () -> Unit,
 ) {
     Surface(
-        color = Color(0xFF15151A),
+        color = Color(0xCC111115),
         shape = RoundedCornerShape(14.dp),
-        border = BorderStroke(1.dp, Color(0xFF282832)),
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 4.dp),
+        border = BorderStroke(1.dp, Color(0xFF343642)),
+        modifier = Modifier.fillMaxWidth(),
     ) {
-        Column(modifier = Modifier.padding(12.dp)) {
+        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                Text("EV ${"%.1f".format(state.exposureOffset)}", color = Color(0xFFD4D4D8), fontSize = 12.sp)
-                Text("Zoom ${"%.1f".format(state.zoomRatio)}x", color = Color(0xFFD4D4D8), fontSize = 12.sp)
+                Text(
+                    "EV ${"%.1f".format(state.exposureOffset)}",
+                    color = Color(0xFFADEA4C),
+                    fontSize = 11.sp,
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.Bold,
+                )
+                Text(
+                    "ZOOM ${"%.1f".format(state.zoomRatio)}x",
+                    color = Color(0xFF38BDF8),
+                    fontSize = 11.sp,
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.Bold,
+                )
             }
-            Slider(
-                value = state.exposureOffset,
-                onValueChange = onExposureChange,
-                valueRange = -1f..1f,
-                colors = SliderDefaults.colors(thumbColor = Color(0xFFF59E0B), activeTrackColor = Color(0xFFF59E0B)),
-            )
+            // Ticked ruler marks under EV slider
+            Box(modifier = Modifier.fillMaxWidth()) {
+                Canvas(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(10.dp)
+                        .align(Alignment.BottomCenter)
+                        .padding(horizontal = 12.dp),
+                ) {
+                    val ticks = 20
+                    for (i in 0..ticks) {
+                        val x = size.width * (i.toFloat() / ticks)
+                        val tall = i % 5 == 0
+                        drawLine(
+                            color = Color.White.copy(alpha = if (tall) 0.45f else 0.2f),
+                            start = Offset(x, if (tall) 0f else 4f),
+                            end = Offset(x, size.height),
+                            strokeWidth = if (tall) 2f else 1f,
+                        )
+                    }
+                }
+                Slider(
+                    value = state.exposureOffset,
+                    onValueChange = onExposureChange,
+                    valueRange = -1f..1f,
+                    colors = SliderDefaults.colors(
+                        thumbColor = Color(0xFFADEA4C),
+                        activeTrackColor = Color(0xFFADEA4C),
+                    ),
+                )
+            }
             Slider(
                 value = state.zoomRatio,
                 onValueChange = onZoomChange,
                 valueRange = 1f..4f,
-                colors = SliderDefaults.colors(thumbColor = Color(0xFF38BDF8), activeTrackColor = Color(0xFF38BDF8)),
+                colors = SliderDefaults.colors(
+                    thumbColor = Color(0xFF38BDF8),
+                    activeTrackColor = Color(0xFF38BDF8),
+                ),
             )
             Row(
                 modifier = Modifier.horizontalScroll(rememberScrollState()),
