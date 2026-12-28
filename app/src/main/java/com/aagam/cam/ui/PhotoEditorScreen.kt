@@ -28,6 +28,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.Compare
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -61,6 +62,7 @@ import com.aagam.cam.processing.ImagePipeline
 @Composable
 fun PhotoEditorScreen(
     state: AagamCamUiState,
+    onPickDoubleExposure: () -> Unit,
     viewModel: AagamCamViewModel,
 ) {
     val bitmap = state.editorBitmap ?: return
@@ -134,6 +136,22 @@ fun PhotoEditorScreen(
                         contentDescription = "Hold to compare",
                         tint = if (holdingCompare) Color(0xFFF59E0B) else Color.White,
                         modifier = Modifier.padding(8.dp),
+                    )
+                }
+
+                IconButton(
+                    onClick = {
+                        if (state.doubleExposureBitmap != null) {
+                            viewModel.clearDoubleExposure()
+                        } else {
+                            onPickDoubleExposure()
+                        }
+                    },
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Layers,
+                        contentDescription = "Double Exposure",
+                        tint = if (state.doubleExposureBitmap != null) Color(0xFFF472B6) else Color.White,
                     )
                 }
 
@@ -266,6 +284,20 @@ fun PhotoEditorScreen(
                     onChange = { v -> viewModel.updateFilterSettings { it.copy(halation = v) } },
                 )
                 AdjustmentSlider(
+                    label = "Haze",
+                    value = state.filterSettings.haze,
+                    range = 0f..1f,
+                    onChange = { v -> viewModel.updateFilterSettings { it.copy(haze = v) } },
+                )
+                if (state.doubleExposureBitmap != null) {
+                    AdjustmentSlider(
+                        label = "Blend",
+                        value = state.doubleExposureAlpha,
+                        range = 0f..1f,
+                        onChange = viewModel::setDoubleExposureAlpha,
+                    )
+                }
+                AdjustmentSlider(
                     label = "Chroma",
                     value = state.filterSettings.chromaticAberration,
                     range = 0f..1f,
@@ -316,6 +348,13 @@ fun PhotoEditorScreen(
                         active = state.filterSettings.kiraSparkle,
                         onClick = {
                             viewModel.updateFilterSettings { it.copy(kiraSparkle = !it.kiraSparkle) }
+                        },
+                    )
+                    ToggleChip(
+                        label = "2MP Crunch",
+                        active = state.filterSettings.digicamCrunch,
+                        onClick = {
+                            viewModel.updateFilterSettings { it.copy(digicamCrunch = !it.digicamCrunch) }
                         },
                     )
                 }

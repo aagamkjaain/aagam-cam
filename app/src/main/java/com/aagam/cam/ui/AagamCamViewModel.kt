@@ -71,6 +71,8 @@ data class AagamCamUiState(
     val selectedLut: CubeLut? = null,
     val savedPresets: List<SavedPreset> = emptyList(),
     val showAsciiEditor: Boolean = false,
+    val doubleExposureBitmap: Bitmap? = null,
+    val doubleExposureAlpha: Float = 0.55f,
     val lensFacing: Int = CameraSelector.LENS_FACING_BACK,
     val zoomRatio: Float = 1.0f,
     val exposureOffset: Float = 0.0f,
@@ -480,8 +482,43 @@ class AagamCamViewModel(application: Application) : AndroidViewModel(application
     fun closeEditor() {
         _uiState.update { state ->
             state.editorBitmap?.recycle()
-            state.copy(editorBitmap = null, showAsciiEditor = false)
+            state.doubleExposureBitmap?.recycle()
+            state.copy(
+                editorBitmap = null,
+                doubleExposureBitmap = null,
+                showAsciiEditor = false,
+            )
         }
+    }
+
+    fun setDoubleExposureUri(uri: Uri) {
+        viewModelScope.launch {
+            val bmp = withContext(Dispatchers.IO) {
+                MediaStoreSaver.loadOrientedBitmap(getApplication(), uri, maxDimension = 1400)
+            }
+            _uiState.update { state ->
+                state.doubleExposureBitmap?.recycle()
+                if (bmp != null) {
+                    state.copy(
+                        doubleExposureBitmap = bmp,
+                        statusMessage = "Double exposure layer added",
+                    )
+                } else {
+                    state.copy(statusMessage = "Unable to load overlay photo")
+                }
+            }
+        }
+    }
+
+    fun clearDoubleExposure() {
+        _uiState.update { state ->
+            state.doubleExposureBitmap?.recycle()
+            state.copy(doubleExposureBitmap = null)
+        }
+    }
+
+    fun setDoubleExposureAlpha(alpha: Float) {
+        _uiState.update { it.copy(doubleExposureAlpha = alpha.coerceIn(0f, 1f)) }
     }
 
     fun openAsciiEditor() {
@@ -621,6 +658,8 @@ class AagamCamViewModel(application: Application) : AndroidViewModel(application
                     settings = snapshot.filterSettings,
                     aspectRatio = null,
                     customLut = snapshot.selectedLut,
+                    doubleExposureOverlay = snapshot.doubleExposureBitmap,
+                    doubleExposureAlpha = snapshot.doubleExposureAlpha,
                     stampTypeface = retroTypeface,
                     maxDimension = 2400,
                 )

@@ -84,6 +84,14 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
+            val doubleExposurePicker = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.PickVisualMedia(),
+            ) { uri ->
+                if (uri != null) {
+                    viewModel.setDoubleExposureUri(uri)
+                }
+            }
+
             LaunchedEffect(Unit) {
                 if (!hasCameraPermission) {
                     permissionLauncher.launch(
@@ -122,6 +130,13 @@ class MainActivity : ComponentActivity() {
                         state.editorBitmap != null -> {
                             PhotoEditorScreen(
                                 state = state,
+                                onPickDoubleExposure = {
+                                    doubleExposurePicker.launch(
+                                        PickVisualMediaRequest(
+                                            ActivityResultContracts.PickVisualMedia.ImageOnly,
+                                        ),
+                                    )
+                                },
                                 viewModel = viewModel,
                             )
                         }

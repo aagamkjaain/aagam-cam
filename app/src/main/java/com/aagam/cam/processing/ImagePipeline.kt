@@ -19,6 +19,7 @@ import com.aagam.cam.model.CameraProfile
 import com.aagam.cam.model.DateStampStyle
 import com.aagam.cam.model.FilterSettings
 import com.aagam.cam.model.PrintFrameStyle
+import java.io.ByteArrayOutputStream
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -69,6 +70,8 @@ object ImagePipeline {
         settings: FilterSettings,
         aspectRatio: AspectRatioOption? = null,
         customLut: CubeLut? = null,
+        doubleExposureOverlay: Bitmap? = null,
+        doubleExposureAlpha: Float = 0.5f,
         stampTypeface: Typeface? = null,
         maxDimension: Int = 2400,
     ): Bitmap {
@@ -106,6 +109,14 @@ object ImagePipeline {
             CubeLutParser.applyLut(output, customLut, settings.intensity)
         }
 
+        if (doubleExposureOverlay != null && doubleExposureAlpha > 0.01f) {
+            applyDoubleExposure(canvas, output, doubleExposureOverlay, doubleExposureAlpha)
+        }
+
+        if (settings.haze > 0.02f) {
+            applySoftHaze(canvas, output, settings.haze)
+        }
+
         if (settings.bloom > 0.02f) {
             applyHighlightBloom(canvas, output, settings.bloom)
         }
@@ -136,6 +147,10 @@ object ImagePipeline {
 
         if (settings.grain > 0.01f) {
             applyFilmGrain(output, settings.grain)
+        }
+
+        if (settings.digicamCrunch) {
+            applyDigicamCrunch(canvas, output)
         }
 
         if (settings.dateStampStyle != DateStampStyle.OFF) {
@@ -180,6 +195,57 @@ object ImagePipeline {
         val targetW = (source.width * scale).roundToInt().coerceAtLeast(1)
         val targetH = (source.height * scale).roundToInt().coerceAtLeast(1)
         return Bitmap.createScaledBitmap(source, targetW, targetH, true)
+    }
+
+    private fun applyDoubleExposure(
+        canvas: Canvas,
+        base: Bitmap,
+        overlay: Bitmap,
+        alpha: Float,
+    ) {
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+            this.alpha = (alpha.coerceIn(0f, 1f) * 230).roundToInt()
+            xfermode = PorterDuffXfermode(PorterDuff.Mode.SCREEN)
+        }
+        canvas.drawBitmap(
+            overlay,
+            null,
+            Rect(0, 0, base.width, base.height),
+            paint,
+        )
+    }
+
+    private fun applySoftHaze(canvas: Canvas, bitmap: Bitmap, amount: Float) {
+        val smallW = (bitmap.width / 14).coerceAtLeast(24)
+        val smallH = (bitmap.height / 14).coerceAtLeast(24)
+        val blurred = Bitmap.createScaledBitmap(bitmap, smallW, smallH, true)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+            alpha = (amount.coerceIn(0f, 1f) * 120).roundToInt()
+            xfermode = PorterDuffXfermode(PorterDuff.Mode.LIGHTEN)
+        }
+        canvas.drawBitmap(
+            blurred,
+            null,
+            Rect(0, 0, bitmap.width, bitmap.height),
+            paint,
+        )
+        blurred.recycle()
+    }
+
+    private fun applyDigicamCrunch(canvas: Canvas, bitmap: Bitmap) {
+        val w = bitmap.width
+        val h = bitmap.height
+        val targetW = min(w, 960)
+        val targetH = ((h.toFloat() / w.toFloat()) * targetW).roundToInt().coerceAtLeast(1)
+        val lowRes = Bitmap.createScaledBitmap(bitmap, targetW, targetH, false)
+        val baos = ByteArrayOutputStream()
+        lowRes.compress(Bitmap.CompressFormat.JPEG, 42, baos)
+        lowRes.recycle()
+        val bytes = baos.toByteArray()
+        val decoded = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return
+        val paint = Paint().apply { isFilterBitmap = false }
+        canvas.drawBitmap(decoded, null, Rect(0, 0, w, h), paint)
+        decoded.recycle()
     }
 
     private fun applyFilmHalation(canvas: Canvas, bitmap: Bitmap, amount: Float) {
