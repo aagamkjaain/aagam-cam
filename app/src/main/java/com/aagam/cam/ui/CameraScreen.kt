@@ -89,9 +89,11 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.aagam.cam.model.CameraCategory
 import com.aagam.cam.model.CameraProfiles
 import com.aagam.cam.model.DateStampStyle
 import com.aagam.cam.model.FlashModeOption
+import com.aagam.cam.processing.BoothMode
 import com.aagam.cam.processing.ImagePipeline
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -108,6 +110,7 @@ fun CameraScreen(
     onRequestPermission: () -> Unit,
     onOpenGalleryPicker: () -> Unit,
     onOpenFilmRoll: () -> Unit,
+    onImportLut: () -> Unit,
     viewModel: AagamCamViewModel,
 ) {
     val context = LocalContext.current
@@ -232,68 +235,141 @@ fun CameraScreen(
             containerColor = Color(0xFF141418),
         ) {
             Column(modifier = Modifier.padding(horizontal = 18.dp, vertical = 8.dp)) {
-                Text(
-                    text = "SELECT CAMERA BODY",
-                    color = Color.White,
-                    fontSize = 14.sp,
-                    fontFamily = FontFamily.Monospace,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 1.4.sp,
-                    modifier = Modifier.padding(bottom = 12.dp),
-                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 12.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "SELECT CAMERA BODY",
+                        color = Color.White,
+                        fontSize = 14.sp,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 1.4.sp,
+                    )
+                    Surface(
+                        color = Color(0xFF23232B),
+                        shape = RoundedCornerShape(8.dp),
+                        border = BorderStroke(1.dp, Color(0xFF38BDF8)),
+                        modifier = Modifier.clickable {
+                            showCameraShelf = false
+                            onImportLut()
+                        },
+                    ) {
+                        Text(
+                            text = "+ .CUBE LUT",
+                            color = Color(0xFF38BDF8),
+                            fontSize = 11.sp,
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        )
+                    }
+                }
                 LazyColumn(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                     contentPadding = PaddingValues(bottom = 24.dp),
                 ) {
-                    items(CameraProfiles.all, key = { it.id }) { profile ->
-                        val selected = profile.id == state.selectedProfile.id
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = if (selected) Color(0xFF22222A) else Color(0xFF191920),
-                            border = BorderStroke(
-                                1.dp,
-                                if (selected) profile.badgeColor else Color(0xFF292934),
-                            ),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable {
-                                    viewModel.selectProfile(profile)
-                                    showCameraShelf = false
-                                },
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(14.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween,
+                    if (state.importedLuts.isNotEmpty()) {
+                        item {
+                            Text(
+                                text = "IMPORTED LUTS",
+                                color = Color(0xFF38BDF8),
+                                fontSize = 11.sp,
+                                fontFamily = FontFamily.Monospace,
+                                modifier = Modifier.padding(vertical = 4.dp),
+                            )
+                        }
+                        items(state.importedLuts) { lut ->
+                            val selected = state.selectedLut?.name == lut.name
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = if (selected) Color(0xFF22222A) else Color(0xFF191920),
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (selected) Color(0xFF38BDF8) else Color(0xFF292934),
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        viewModel.selectLut(lut)
+                                        showCameraShelf = false
+                                    },
                             ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Text(
-                                            text = profile.name,
-                                            color = Color.White,
-                                            fontSize = 15.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                        )
-                                        Spacer(modifier = Modifier.width(8.dp))
-                                        Surface(
-                                            color = profile.badgeColor.copy(alpha = 0.16f),
-                                            shape = RoundedCornerShape(4.dp),
-                                        ) {
+                                Text(
+                                    text = lut.name,
+                                    color = Color.White,
+                                    fontSize = 14.sp,
+                                    modifier = Modifier.padding(12.dp),
+                                )
+                            }
+                        }
+                    }
+
+                    CameraCategory.entries.forEach { category ->
+                        val group = CameraProfiles.all.filter { it.category == category }
+                        item {
+                            Text(
+                                text = category.label.uppercase(),
+                                color = Color(0xFFA1A1AA),
+                                fontSize = 11.sp,
+                                fontFamily = FontFamily.Monospace,
+                                modifier = Modifier.padding(top = 6.dp, bottom = 2.dp),
+                            )
+                        }
+                        items(group, key = { it.id }) { profile ->
+                            val selected = profile.id == state.selectedProfile.id && state.selectedLut == null
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = if (selected) Color(0xFF22222A) else Color(0xFF191920),
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (selected) profile.badgeColor else Color(0xFF292934),
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        viewModel.selectProfile(profile)
+                                        showCameraShelf = false
+                                    },
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(14.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
                                             Text(
-                                                text = profile.era,
-                                                color = profile.badgeColor,
-                                                fontSize = 10.sp,
-                                                fontFamily = FontFamily.Monospace,
-                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                                text = profile.name,
+                                                color = Color.White,
+                                                fontSize = 15.sp,
+                                                fontWeight = FontWeight.SemiBold,
                                             )
+                                            Spacer(modifier = Modifier.width(8.dp))
+                                            Surface(
+                                                color = profile.badgeColor.copy(alpha = 0.16f),
+                                                shape = RoundedCornerShape(4.dp),
+                                            ) {
+                                                Text(
+                                                    text = profile.era,
+                                                    color = profile.badgeColor,
+                                                    fontSize = 10.sp,
+                                                    fontFamily = FontFamily.Monospace,
+                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                                )
+                                            }
                                         }
+                                        Spacer(modifier = Modifier.height(3.dp))
+                                        Text(
+                                            text = profile.subtitle,
+                                            color = Color(0xFFA1A1AA),
+                                            fontSize = 12.sp,
+                                        )
                                     }
-                                    Spacer(modifier = Modifier.height(3.dp))
-                                    Text(
-                                        text = profile.subtitle,
-                                        color = Color(0xFFA1A1AA),
-                                        fontSize = 12.sp,
-                                    )
                                 }
                             }
                         }
@@ -315,8 +391,10 @@ fun CameraScreen(
             state = state,
             onCycleFlash = viewModel::cycleFlashMode,
             onCycleAspect = viewModel::cycleAspectRatio,
+            onCycleBooth = viewModel::cycleBoothMode,
             onCycleTimer = viewModel::cycleTimer,
             onToggleGrid = viewModel::toggleGrid,
+            onToggleMinimal = viewModel::toggleMinimalMode,
             onToggleTune = { showControlsDrawer = !showControlsDrawer },
         )
 
@@ -405,39 +483,62 @@ fun CameraScreen(
                     }
 
                     // Top-left retro HUD badge (tap to open camera shelf)
-                    Surface(
-                        color = Color.Black.copy(alpha = 0.58f),
-                        shape = RoundedCornerShape(6.dp),
-                        modifier = Modifier
-                            .align(Alignment.TopStart)
-                            .padding(10.dp)
-                            .clickable { showCameraShelf = true },
-                    ) {
-                        Text(
-                            text = "${state.selectedProfile.name.uppercase()} • ${state.selectedProfile.era}",
-                            color = state.selectedProfile.badgeColor,
-                            fontSize = 11.sp,
-                            fontFamily = FontFamily.Monospace,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                        )
+                    if (!state.minimalMode) {
+                        Surface(
+                            color = Color.Black.copy(alpha = 0.58f),
+                            shape = RoundedCornerShape(6.dp),
+                            modifier = Modifier
+                                .align(Alignment.TopStart)
+                                .padding(10.dp)
+                                .clickable { showCameraShelf = true },
+                        ) {
+                            val badgeTitle = state.selectedLut?.let { "LUT: ${it.name}" }
+                                ?: "${state.selectedProfile.name.uppercase()} • ${state.selectedProfile.era}"
+                            Text(
+                                text = badgeTitle,
+                                color = state.selectedProfile.badgeColor,
+                                fontSize = 11.sp,
+                                fontFamily = FontFamily.Monospace,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                            )
+                        }
+
+                        // Top-right EV / Zoom HUD
+                        Surface(
+                            color = Color.Black.copy(alpha = 0.52f),
+                            shape = RoundedCornerShape(6.dp),
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(10.dp),
+                        ) {
+                            Text(
+                                text = "${"%.1f".format(state.zoomRatio)}x  EV ${"%.1f".format(state.exposureOffset)}",
+                                color = Color(0xFFE4E4E7),
+                                fontSize = 10.sp,
+                                fontFamily = FontFamily.Monospace,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                            )
+                        }
                     }
 
-                    // Top-right EV / Zoom HUD
-                    Surface(
-                        color = Color.Black.copy(alpha = 0.52f),
-                        shape = RoundedCornerShape(6.dp),
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .padding(10.dp),
-                    ) {
-                        Text(
-                            text = "${"%.1f".format(state.zoomRatio)}x  EV ${"%.1f".format(state.exposureOffset)}",
-                            color = Color(0xFFE4E4E7),
-                            fontSize = 10.sp,
-                            fontFamily = FontFamily.Monospace,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                        )
+                    if (state.boothShotIndex > 0 && state.boothMode.shotCount > 1) {
+                        Surface(
+                            color = Color.Black.copy(alpha = 0.65f),
+                            shape = RoundedCornerShape(8.dp),
+                            modifier = Modifier
+                                .align(Alignment.BottomStart)
+                                .padding(12.dp),
+                        ) {
+                            Text(
+                                text = "BOOTH ${state.boothShotIndex}/${state.boothMode.shotCount}",
+                                color = Color(0xFFFACC15),
+                                fontSize = 12.sp,
+                                fontFamily = FontFamily.Monospace,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                            )
+                        }
                     }
 
                     // Bottom-right LCD date stamp preview
@@ -588,7 +689,7 @@ fun CameraScreen(
                     .clickable(enabled = hasCameraPermission && !state.isCapturing) {
                         val capture = imageCapture ?: return@clickable
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                        viewModel.triggerCapture {
+                        fun snapOne() {
                             capture.takePicture(
                                 ContextCompat.getMainExecutor(context),
                                 object : ImageCapture.OnImageCapturedCallback() {
@@ -598,7 +699,7 @@ fun CameraScreen(
                                             mirror = state.lensFacing == CameraSelector.LENS_FACING_FRONT,
                                         )
                                         image.close()
-                                        viewModel.handleCapturedBitmap(bmp)
+                                        viewModel.handleCapturedBitmap(bmp) { snapOne() }
                                     }
 
                                     override fun onError(exception: ImageCaptureException) {
@@ -609,6 +710,7 @@ fun CameraScreen(
                                 },
                             )
                         }
+                        viewModel.triggerCapture { snapOne() }
                     },
                 contentAlignment = Alignment.Center,
             ) {
@@ -647,25 +749,34 @@ private fun TopCameraBar(
     state: AagamCamUiState,
     onCycleFlash: () -> Unit,
     onCycleAspect: () -> Unit,
+    onCycleBooth: () -> Unit,
     onCycleTimer: () -> Unit,
     onToggleGrid: () -> Unit,
+    onToggleMinimal: () -> Unit,
     onToggleTune: () -> Unit,
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 6.dp),
+            .padding(horizontal = 10.dp, vertical = 6.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(
-            text = "AAGAM CAM",
-            color = Color(0xFFF4F4F5),
-            fontSize = 14.sp,
-            fontFamily = FontFamily.Monospace,
-            fontWeight = FontWeight.Bold,
-            letterSpacing = 1.4.sp,
-        )
+        Surface(
+            color = if (state.minimalMode) Color(0xFF23232D) else Color.Transparent,
+            shape = RoundedCornerShape(6.dp),
+            modifier = Modifier.clickable { onToggleMinimal() },
+        ) {
+            Text(
+                text = if (state.minimalMode) "MIN" else "AAGAM",
+                color = if (state.minimalMode) Color(0xFF38BDF8) else Color(0xFFF4F4F5),
+                fontSize = 13.sp,
+                fontFamily = FontFamily.Monospace,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 1.2.sp,
+                modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
+            )
+        }
 
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onCycleFlash) {
@@ -688,9 +799,27 @@ private fun TopCameraBar(
                 Text(
                     text = state.aspectRatio.label,
                     color = Color.White,
-                    fontSize = 12.sp,
+                    fontSize = 11.sp,
                     fontFamily = FontFamily.Monospace,
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp),
+                )
+            }
+
+            Spacer(modifier = Modifier.width(6.dp))
+
+            Surface(
+                color = if (state.boothMode == BoothMode.SINGLE) Color(0xFF1A1A20) else Color(0xFF272734),
+                border = if (state.boothMode == BoothMode.SINGLE) null else BorderStroke(1.dp, Color(0xFFFACC15)),
+                shape = RoundedCornerShape(6.dp),
+                modifier = Modifier.clickable { onCycleBooth() },
+            ) {
+                Text(
+                    text = state.boothMode.label,
+                    color = if (state.boothMode == BoothMode.SINGLE) Color(0xFFA1A1AA) else Color(0xFFFACC15),
+                    fontSize = 11.sp,
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp),
                 )
             }
 

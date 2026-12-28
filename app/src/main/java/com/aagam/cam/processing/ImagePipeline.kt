@@ -65,6 +65,7 @@ object ImagePipeline {
         profile: CameraProfile,
         settings: FilterSettings,
         aspectRatio: AspectRatioOption? = null,
+        customLut: CubeLut? = null,
         maxDimension: Int = 2400,
     ): Bitmap {
         val cropped = if (aspectRatio != null) {
@@ -95,6 +96,10 @@ object ImagePipeline {
 
         if (scaled !== source) {
             scaled.recycle()
+        }
+
+        if (customLut != null) {
+            CubeLutParser.applyLut(output, customLut, settings.intensity)
         }
 
         if (settings.bloom > 0.02f) {

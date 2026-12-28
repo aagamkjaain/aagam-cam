@@ -3,6 +3,7 @@ package com.aagam.cam.ui
 import android.app.Application
 import android.graphics.Bitmap
 import android.net.Uri
+import android.provider.OpenableColumns
 import androidx.camera.core.CameraSelector
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -13,9 +14,13 @@ import com.aagam.cam.model.DateStampStyle
 import com.aagam.cam.model.FilterSettings
 import com.aagam.cam.model.FlashModeOption
 import com.aagam.cam.model.TimerOption
+import com.aagam.cam.processing.BoothMode
+import com.aagam.cam.processing.CubeLut
+import com.aagam.cam.processing.CubeLutParser
 import com.aagam.cam.processing.FilmRollItem
 import com.aagam.cam.processing.ImagePipeline
 import com.aagam.cam.processing.MediaStoreSaver
+import com.aagam.cam.processing.PhotoBoothStitcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -37,6 +42,11 @@ data class AagamCamUiState(
     val aspectRatio: AspectRatioOption = AspectRatioOption.RATIO_4_3,
     val flashMode: FlashModeOption = FlashModeOption.OFF,
     val timerOption: TimerOption = TimerOption.OFF,
+    val boothMode: BoothMode = BoothMode.SINGLE,
+    val boothShotIndex: Int = 0,
+    val minimalMode: Boolean = false,
+    val importedLuts: List<CubeLut> = emptyList(),
+    val selectedLut: CubeLut? = null,
     val lensFacing: Int = CameraSelector.LENS_FACING_BACK,
     val zoomRatio: Float = 1.0f,
     val exposureOffset: Float = 0.0f,
@@ -57,11 +67,13 @@ class AagamCamViewModel(application: Application) : AndroidViewModel(application
     val uiState: StateFlow<AagamCamUiState> = _uiState.asStateFlow()
 
     private var timerJob: Job? = null
+    private val pendingBoothFrames = mutableListOf<Bitmap>()
 
     fun selectProfile(profile: CameraProfile) {
         _uiState.update { state ->
             state.copy(
                 selectedProfile = profile,
+                selectedLut = null,
                 filterSettings = state.filterSettings.copy(
                     grain = profile.defaultGrain,
                     vignette = profile.defaultVignette,
@@ -69,6 +81,37 @@ class AagamCamViewModel(application: Application) : AndroidViewModel(application
                     chromaticAberration = profile.defaultChromaticAberration,
                 ),
             )
+        }
+    }
+
+    fun selectLut(lut: CubeLut?) {
+        _uiState.update { it.copy(selectedLut = lut) }
+    }
+
+    fun importCubeLut(uri: Uri) {
+        viewModelScope.launch {
+            val lut = withContext(Dispatchers.IO) {
+                val app = getApplication<Application>()
+                var name = "Custom LUT"
+                app.contentResolver.query(uri, null, null, null, null)?.use { c ->
+                    val idx = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                    if (idx >= 0 && c.moveToFirst()) {
+                        name = c.getString(idx) ?: name
+                    }
+                }
+                CubeLutParser.parseFromUri(app, uri, name)
+            }
+            _uiState.update { state ->
+                if (lut != null) {
+                    state.copy(
+                        importedLuts = state.importedLuts + lut,
+                        selectedLut = lut,
+                        statusMessage = "Imported LUT: ${lut.name}",
+                    )
+                } else {
+                    state.copy(statusMessage = "Invalid .cube 3D LUT file")
+                }
+            }
         }
     }
 
@@ -86,6 +129,25 @@ class AagamCamViewModel(application: Application) : AndroidViewModel(application
 
     fun toggleGrid() {
         _uiState.update { it.copy(showGrid = !it.showGrid) }
+    }
+
+    fun toggleMinimalMode() {
+        _uiState.update { it.copy(minimalMode = !it.minimalMode) }
+    }
+
+    fun cycleBoothMode() {
+        val values = BoothMode.entries
+        _uiState.update { state ->
+            val next = values[(values.indexOf(state.boothMode) + 1) % values.size]
+            state.copy(
+                boothMode = next,
+                statusMessage = when (next) {
+                    BoothMode.SINGLE -> "Single shot mode"
+                    BoothMode.FOUR_GRID -> "4-shot burst: 2x2 Grid"
+                    BoothMode.FOUR_STRIP -> "4-shot burst: 1x4 Strip"
+                },
+            )
+        }
     }
 
     fun cycleAspectRatio() {
@@ -151,9 +213,12 @@ class AagamCamViewModel(application: Application) : AndroidViewModel(application
 
     fun triggerCapture(onReadyToCapture: () -> Unit) {
         if (_uiState.value.isCapturing || _uiState.value.countdownSeconds > 0) return
+        pendingBoothFrames.forEach { it.recycle() }
+        pendingBoothFrames.clear()
+
         val delaySecs = _uiState.value.timerOption.seconds
         if (delaySecs <= 0) {
-            _uiState.update { it.copy(isCapturing = true) }
+            _uiState.update { it.copy(isCapturing = true, boothShotIndex = 1) }
             onReadyToCapture()
             return
         }
@@ -164,33 +229,68 @@ class AagamCamViewModel(application: Application) : AndroidViewModel(application
                 _uiState.update { it.copy(countdownSeconds = sec) }
                 delay(1000L)
             }
-            _uiState.update { it.copy(countdownSeconds = 0, isCapturing = true) }
+            _uiState.update { it.copy(countdownSeconds = 0, isCapturing = true, boothShotIndex = 1) }
             onReadyToCapture()
         }
     }
 
-    fun handleCapturedBitmap(rawBitmap: Bitmap) {
+    fun handleCapturedBitmap(
+        rawBitmap: Bitmap,
+        onNeedNextBoothShot: () -> Unit,
+    ) {
         val snapshot = _uiState.value
+        val needed = snapshot.boothMode.shotCount
+
+        if (needed > 1 && pendingBoothFrames.size + 1 < needed) {
+            pendingBoothFrames.add(rawBitmap)
+            val nextIdx = pendingBoothFrames.size + 1
+            _uiState.update { it.copy(boothShotIndex = nextIdx) }
+            viewModelScope.launch {
+                delay(650L)
+                onNeedNextBoothShot()
+            }
+            return
+        }
+
+        pendingBoothFrames.add(rawBitmap)
+        val framesToProcess = pendingBoothFrames.toList()
+        pendingBoothFrames.clear()
+
         viewModelScope.launch {
             val savedUri = withContext(Dispatchers.Default) {
-                val processed = ImagePipeline.processBitmap(
-                    source = rawBitmap,
-                    profile = snapshot.selectedProfile,
-                    settings = snapshot.filterSettings,
-                    aspectRatio = snapshot.aspectRatio,
-                )
-                rawBitmap.recycle()
+                val processedFrames = framesToProcess.map { frame ->
+                    val processed = ImagePipeline.processBitmap(
+                        source = frame,
+                        profile = snapshot.selectedProfile,
+                        settings = snapshot.filterSettings,
+                        aspectRatio = snapshot.aspectRatio,
+                        customLut = snapshot.selectedLut,
+                        maxDimension = if (framesToProcess.size > 1) 1200 else 2400,
+                    )
+                    frame.recycle()
+                    processed
+                }
+
+                val finalBitmap = if (processedFrames.size > 1) {
+                    val stitched = PhotoBoothStitcher.stitch(processedFrames, snapshot.boothMode)
+                    processedFrames.forEach { it.recycle() }
+                    stitched
+                } else {
+                    processedFrames.first()
+                }
+
                 val uri = MediaStoreSaver.saveBitmap(
                     context = getApplication(),
-                    bitmap = processed,
+                    bitmap = finalBitmap,
                     profileId = snapshot.selectedProfile.id,
                 )
-                processed.recycle()
+                finalBitmap.recycle()
                 uri
             }
             _uiState.update {
                 it.copy(
                     isCapturing = false,
+                    boothShotIndex = 0,
                     lastSavedUri = savedUri ?: it.lastSavedUri,
                     statusMessage = if (savedUri != null) {
                         "Saved to Pictures/AagamCam"
@@ -204,9 +304,12 @@ class AagamCamViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun onCaptureFailed(message: String) {
+        pendingBoothFrames.forEach { it.recycle() }
+        pendingBoothFrames.clear()
         _uiState.update {
             it.copy(
                 isCapturing = false,
+                boothShotIndex = 0,
                 countdownSeconds = 0,
                 statusMessage = message,
             )
@@ -248,6 +351,7 @@ class AagamCamViewModel(application: Application) : AndroidViewModel(application
                     profile = snapshot.selectedProfile,
                     settings = snapshot.filterSettings,
                     aspectRatio = null,
+                    customLut = snapshot.selectedLut,
                     maxDimension = 2400,
                 )
                 val uri = MediaStoreSaver.saveBitmap(

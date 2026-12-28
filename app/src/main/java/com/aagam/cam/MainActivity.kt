@@ -62,6 +62,14 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
+            val lutPicker = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.OpenDocument(),
+            ) { uri ->
+                if (uri != null) {
+                    viewModel.importCubeLut(uri)
+                }
+            }
+
             LaunchedEffect(Unit) {
                 if (!hasCameraPermission) {
                     permissionLauncher.launch(Manifest.permission.CAMERA)
@@ -119,6 +127,7 @@ class MainActivity : ComponentActivity() {
                                     )
                                 },
                                 onOpenFilmRoll = viewModel::openGallery,
+                                onImportLut = { lutPicker.launch(arrayOf("*/*")) },
                                 viewModel = viewModel,
                             )
                         }
