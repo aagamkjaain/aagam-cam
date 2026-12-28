@@ -24,8 +24,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.Compare
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -131,6 +133,22 @@ fun PhotoEditorScreen(
                         contentDescription = "Hold to compare",
                         tint = if (holdingCompare) Color(0xFFF59E0B) else Color.White,
                         modifier = Modifier.padding(8.dp),
+                    )
+                }
+
+                IconButton(onClick = viewModel::saveCurrentAsPreset) {
+                    Icon(
+                        imageVector = Icons.Rounded.BookmarkAdd,
+                        contentDescription = "Save preset",
+                        tint = Color(0xFFFACC15),
+                    )
+                }
+
+                IconButton(onClick = viewModel::openAsciiEditor) {
+                    Icon(
+                        imageVector = Icons.Rounded.Terminal,
+                        contentDescription = "ASCII Art",
+                        tint = Color(0xFF4ADE80),
                     )
                 }
 

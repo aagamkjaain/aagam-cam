@@ -310,6 +310,38 @@ fun CameraScreen(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                     contentPadding = PaddingValues(bottom = 24.dp),
                 ) {
+                    if (state.savedPresets.isNotEmpty()) {
+                        item {
+                            Text(
+                                text = "SAVED PRESETS",
+                                color = Color(0xFFFACC15),
+                                fontSize = 11.sp,
+                                fontFamily = FontFamily.Monospace,
+                                modifier = Modifier.padding(vertical = 4.dp),
+                            )
+                        }
+                        items(state.savedPresets, key = { it.id }) { preset ->
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = Color(0xFF191920),
+                                border = BorderStroke(1.dp, Color(0xFFFACC15).copy(alpha = 0.6f)),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        viewModel.applyPreset(preset)
+                                        showCameraShelf = false
+                                    },
+                            ) {
+                                Text(
+                                    text = preset.name,
+                                    color = Color.White,
+                                    fontSize = 14.sp,
+                                    modifier = Modifier.padding(12.dp),
+                                )
+                            }
+                        }
+                    }
+
                     if (state.importedLuts.isNotEmpty()) {
                         item {
                             Text(

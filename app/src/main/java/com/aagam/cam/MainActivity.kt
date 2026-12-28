@@ -25,6 +25,7 @@ import androidx.compose.ui.Modifier
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.aagam.cam.ui.AagamCamViewModel
+import com.aagam.cam.ui.AsciiArtScreen
 import com.aagam.cam.ui.CameraScreen
 import com.aagam.cam.ui.CollageScreen
 import com.aagam.cam.ui.GalleryScreen
@@ -110,6 +111,14 @@ class MainActivity : ComponentActivity() {
                         .padding(innerPadding),
                 ) {
                     when {
+                        state.editorBitmap != null && state.showAsciiEditor -> {
+                            AsciiArtScreen(
+                                sourceBitmap = state.editorBitmap!!,
+                                isSaving = state.isSaving,
+                                onExportAscii = viewModel::exportAsciiBitmap,
+                                onBack = viewModel::closeAsciiEditor,
+                            )
+                        }
                         state.editorBitmap != null -> {
                             PhotoEditorScreen(
                                 state = state,

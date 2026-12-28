@@ -1,9 +1,12 @@
 package com.aagam.cam.ui
 
 import android.app.Application
+import android.content.Context
 import android.graphics.Bitmap
 import android.net.Uri
 import android.provider.OpenableColumns
+import org.json.JSONArray
+import org.json.JSONObject
 import androidx.camera.core.CameraSelector
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -37,6 +40,13 @@ enum class CaptureMode(val label: String) {
     VIDEO("VIDEO"),
 }
 
+data class SavedPreset(
+    val id: String,
+    val name: String,
+    val profileId: String,
+    val settings: FilterSettings,
+)
+
 data class AagamCamUiState(
     val selectedProfile: CameraProfile = CameraProfiles.all.first(),
     val filterSettings: FilterSettings = FilterSettings(
@@ -56,6 +66,8 @@ data class AagamCamUiState(
     val minimalMode: Boolean = false,
     val importedLuts: List<CubeLut> = emptyList(),
     val selectedLut: CubeLut? = null,
+    val savedPresets: List<SavedPreset> = emptyList(),
+    val showAsciiEditor: Boolean = false,
     val lensFacing: Int = CameraSelector.LENS_FACING_BACK,
     val zoomRatio: Float = 1.0f,
     val exposureOffset: Float = 0.0f,
@@ -80,6 +92,13 @@ class AagamCamViewModel(application: Application) : AndroidViewModel(application
     private var timerJob: Job? = null
     private var recordingTimerJob: Job? = null
     private val pendingBoothFrames = mutableListOf<Bitmap>()
+    private val prefs by lazy {
+        getApplication<Application>().getSharedPreferences("aagam_cam_presets", Context.MODE_PRIVATE)
+    }
+
+    init {
+        loadSavedPresets()
+    }
 
     fun selectProfile(profile: CameraProfile) {
         _uiState.update { state ->
@@ -454,8 +473,131 @@ class AagamCamViewModel(application: Application) : AndroidViewModel(application
     fun closeEditor() {
         _uiState.update { state ->
             state.editorBitmap?.recycle()
-            state.copy(editorBitmap = null)
+            state.copy(editorBitmap = null, showAsciiEditor = false)
         }
+    }
+
+    fun openAsciiEditor() {
+        _uiState.update { it.copy(showAsciiEditor = true) }
+    }
+
+    fun closeAsciiEditor() {
+        _uiState.update { it.copy(showAsciiEditor = false) }
+    }
+
+    fun exportAsciiBitmap(asciiBitmap: Bitmap) {
+        if (_uiState.value.isSaving) return
+        _uiState.update { it.copy(isSaving = true) }
+        viewModelScope.launch {
+            val savedUri = withContext(Dispatchers.IO) {
+                val uri = MediaStoreSaver.saveBitmap(
+                    context = getApplication(),
+                    bitmap = asciiBitmap,
+                    profileId = "ascii",
+                )
+                asciiBitmap.recycle()
+                uri
+            }
+            _uiState.update {
+                it.copy(
+                    isSaving = false,
+                    lastSavedUri = savedUri ?: it.lastSavedUri,
+                    statusMessage = if (savedUri != null) {
+                        "ASCII art saved to Pictures/AagamCam"
+                    } else {
+                        "Failed to save ASCII art"
+                    },
+                )
+            }
+            if (savedUri != null) refreshFilmRoll()
+        }
+    }
+
+    fun saveCurrentAsPreset() {
+        val state = _uiState.value
+        val idx = state.savedPresets.size + 1
+        val preset = SavedPreset(
+            id = "preset_${System.currentTimeMillis()}",
+            name = "${state.selectedProfile.name} #$idx",
+            profileId = state.selectedProfile.id,
+            settings = state.filterSettings,
+        )
+        val updated = state.savedPresets + preset
+        persistPresets(updated)
+        _uiState.update {
+            it.copy(
+                savedPresets = updated,
+                statusMessage = "Saved preset: ${preset.name}",
+            )
+        }
+    }
+
+    fun applyPreset(preset: SavedPreset) {
+        val profile = CameraProfiles.all.find { it.id == preset.profileId } ?: CameraProfiles.all.first()
+        _uiState.update {
+            it.copy(
+                selectedProfile = profile,
+                selectedLut = null,
+                filterSettings = preset.settings,
+                statusMessage = "Applied ${preset.name}",
+            )
+        }
+    }
+
+    private fun loadSavedPresets() {
+        val raw = prefs.getString("presets_json", null) ?: return
+        runCatching {
+            val arr = JSONArray(raw)
+            val list = buildList {
+                for (i in 0 until arr.length()) {
+                    val obj = arr.getJSONObject(i)
+                    add(
+                        SavedPreset(
+                            id = obj.getString("id"),
+                            name = obj.getString("name"),
+                            profileId = obj.getString("profileId"),
+                            settings = FilterSettings(
+                                intensity = obj.optDouble("intensity", 1.0).toFloat(),
+                                grain = obj.optDouble("grain", 0.25).toFloat(),
+                                warmth = obj.optDouble("warmth", 0.0).toFloat(),
+                                vignette = obj.optDouble("vignette", 0.28).toFloat(),
+                                bloom = obj.optDouble("bloom", 0.20).toFloat(),
+                                chromaticAberration = obj.optDouble("chroma", 0.15).toFloat(),
+                                dateStampStyle = DateStampStyle.entries.getOrElse(
+                                    obj.optInt("dateStamp", 1),
+                                ) { DateStampStyle.CLASSIC_LCD },
+                                printFrameStyle = PrintFrameStyle.entries.getOrElse(
+                                    obj.optInt("frame", 0),
+                                ) { PrintFrameStyle.NONE },
+                            ),
+                        ),
+                    )
+                }
+            }
+            _uiState.update { it.copy(savedPresets = list) }
+        }
+    }
+
+    private fun persistPresets(presets: List<SavedPreset>) {
+        val arr = JSONArray()
+        presets.forEach { p ->
+            arr.put(
+                JSONObject().apply {
+                    put("id", p.id)
+                    put("name", p.name)
+                    put("profileId", p.profileId)
+                    put("intensity", p.settings.intensity.toDouble())
+                    put("grain", p.settings.grain.toDouble())
+                    put("warmth", p.settings.warmth.toDouble())
+                    put("vignette", p.settings.vignette.toDouble())
+                    put("bloom", p.settings.bloom.toDouble())
+                    put("chroma", p.settings.chromaticAberration.toDouble())
+                    put("dateStamp", p.settings.dateStampStyle.ordinal)
+                    put("frame", p.settings.printFrameStyle.ordinal)
+                },
+            )
+        }
+        prefs.edit().putString("presets_json", arr.toString()).apply()
     }
 
     fun exportEditedPhoto() {
