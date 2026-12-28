@@ -71,12 +71,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -382,7 +384,15 @@ fun CameraScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xFF0D0D0F))
+            .background(
+                Brush.verticalGradient(
+                    colors = listOf(
+                        Color(0xFF25262C),
+                        Color(0xFF141519),
+                        Color(0xFF0E0E11),
+                    ),
+                ),
+            )
             .statusBarsPadding()
             .navigationBarsPadding(),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -398,11 +408,24 @@ fun CameraScreen(
             onToggleTune = { showControlsDrawer = !showControlsDrawer },
         )
 
+        // Brushed metallic viewfinder bezel
         Box(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 8.dp),
+                .padding(horizontal = 12.dp, vertical = 6.dp)
+                .clip(RoundedCornerShape(18.dp))
+                .background(
+                    Brush.linearGradient(
+                        colors = listOf(
+                            Color(0xFF34363F),
+                            Color(0xFF1B1C22),
+                            Color(0xFF2C2E36),
+                        ),
+                    ),
+                )
+                .border(1.5.dp, Color(0xFF4A4D59), RoundedCornerShape(18.dp))
+                .padding(6.dp),
             contentAlignment = Alignment.Center,
         ) {
             if (hasCameraPermission) {
@@ -410,8 +433,8 @@ fun CameraScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .aspectRatio(1f / state.aspectRatio.ratio)
-                        .clip(RoundedCornerShape(14.dp))
-                        .border(1.dp, Color(0xFF2B2B32), RoundedCornerShape(14.dp))
+                        .clip(RoundedCornerShape(12.dp))
+                        .border(1.dp, Color(0xFF09090B), RoundedCornerShape(12.dp))
                         .pointerInput(boundCamera) {
                             detectTapGestures { offset ->
                                 val factory = previewView.meteringPointFactory
@@ -606,138 +629,188 @@ fun CameraScreen(
             )
         }
 
-        // Camera profile selector strip + Camera Shelf trigger
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
+        // Leatherette lower camera deck
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp))
+                .background(Color(0xFF131317))
+                .border(
+                    width = 1.dp,
+                    brush = Brush.verticalGradient(
+                        colors = listOf(Color(0xFF3F414B), Color(0xFF131317)),
+                    ),
+                    shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
+                ),
         ) {
-            IconButton(
-                onClick = { showCameraShelf = true },
-                modifier = Modifier.padding(start = 8.dp),
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.CameraAlt,
-                    contentDescription = "All cameras",
-                    tint = state.selectedProfile.badgeColor,
-                )
+            // Subtle leatherette pebble grain texture
+            Canvas(modifier = Modifier.matchParentSize()) {
+                val step = 14f
+                var y = 6f
+                var row = 0
+                while (y < size.height) {
+                    var x = if (row % 2 == 0) 6f else 13f
+                    while (x < size.width) {
+                        drawCircle(
+                            color = Color(0xFF1D1E24),
+                            radius = 1.8f,
+                            center = Offset(x, y),
+                        )
+                        x += step
+                    }
+                    y += step
+                    row++
+                }
             }
 
-            LazyRow(
-                contentPadding = PaddingValues(end = 16.dp, top = 6.dp, bottom = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.weight(1f),
-            ) {
-                items(CameraProfiles.all, key = { it.id }) { profile ->
-                    val selected = profile.id == state.selectedProfile.id
-                    Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = if (selected) Color(0xFF23232A) else Color(0xFF151519),
-                        border = BorderStroke(
-                            1.dp,
-                            if (selected) profile.badgeColor else Color(0xFF272730),
-                        ),
-                        modifier = Modifier.clickable { viewModel.selectProfile(profile) },
+            Column(modifier = Modifier.fillMaxWidth()) {
+                // Camera profile selector strip + Camera Shelf trigger
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    IconButton(
+                        onClick = { showCameraShelf = true },
+                        modifier = Modifier.padding(start = 8.dp),
                     ) {
-                        Column(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                        ) {
-                            Text(
-                                text = profile.name,
-                                color = if (selected) Color.White else Color(0xFFA1A1AA),
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold,
-                            )
+                        Icon(
+                            imageVector = Icons.Rounded.CameraAlt,
+                            contentDescription = "All cameras",
+                            tint = state.selectedProfile.badgeColor,
+                        )
+                    }
+
+                    LazyRow(
+                        contentPadding = PaddingValues(end = 16.dp, top = 4.dp, bottom = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        items(CameraProfiles.all, key = { it.id }) { profile ->
+                            val selected = profile.id == state.selectedProfile.id
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = if (selected) Color(0xFF282932) else Color(0xFF191A20),
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (selected) profile.badgeColor else Color(0xFF2E303A),
+                                ),
+                                modifier = Modifier.clickable { viewModel.selectProfile(profile) },
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                ) {
+                                    Text(
+                                        text = profile.name,
+                                        color = if (selected) Color.White else Color(0xFFA1A1AA),
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                    )
+                                }
+                            }
                         }
                     }
                 }
-            }
-        }
 
-        // Shutter deck
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 24.dp, vertical = 14.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Surface(
-                shape = CircleShape,
-                color = Color(0xFF1B1B21),
-                border = BorderStroke(1.dp, Color(0xFF32323D)),
-                modifier = Modifier
-                    .size(48.dp)
-                    .clickable { onOpenFilmRoll() },
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = Icons.Rounded.PhotoLibrary,
-                        contentDescription = "Film roll",
-                        tint = Color.White,
-                    )
-                }
-            }
-
-            // Tactile retro shutter button
-            Box(
-                modifier = Modifier
-                    .size(74.dp)
-                    .clip(CircleShape)
-                    .background(Color(0xFF27272E))
-                    .border(3.dp, Color(0xFFE4E4E7), CircleShape)
-                    .clickable(enabled = hasCameraPermission && !state.isCapturing) {
-                        val capture = imageCapture ?: return@clickable
-                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                        fun snapOne() {
-                            capture.takePicture(
-                                ContextCompat.getMainExecutor(context),
-                                object : ImageCapture.OnImageCapturedCallback() {
-                                    override fun onCaptureSuccess(image: ImageProxy) {
-                                        val bmp = imageProxyToBitmap(
-                                            image = image,
-                                            mirror = state.lensFacing == CameraSelector.LENS_FACING_FRONT,
-                                        )
-                                        image.close()
-                                        viewModel.handleCapturedBitmap(bmp) { snapOne() }
-                                    }
-
-                                    override fun onError(exception: ImageCaptureException) {
-                                        viewModel.onCaptureFailed(
-                                            "Capture failed: ${exception.localizedMessage}",
-                                        )
-                                    }
-                                },
+                // Metallic shutter deck
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 24.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Surface(
+                        shape = CircleShape,
+                        color = Color(0xFF202128),
+                        border = BorderStroke(1.5.dp, Color(0xFF474A57)),
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clickable { onOpenFilmRoll() },
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Rounded.PhotoLibrary,
+                                contentDescription = "Film roll",
+                                tint = Color(0xFFE4E4E7),
                             )
                         }
-                        viewModel.triggerCapture { snapOne() }
-                    },
-                contentAlignment = Alignment.Center,
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(56.dp)
-                        .clip(CircleShape)
-                        .background(
-                            if (state.isCapturing) Color(0xFFF59E0B) else Color(0xFFFAFAFA),
-                        ),
-                )
-            }
+                    }
 
-            Surface(
-                shape = CircleShape,
-                color = Color(0xFF1B1B21),
-                border = BorderStroke(1.dp, Color(0xFF32323D)),
-                modifier = Modifier
-                    .size(48.dp)
-                    .clickable { viewModel.toggleCameraLens() },
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = Icons.Rounded.Cameraswitch,
-                        contentDescription = "Switch camera",
-                        tint = Color.White,
-                    )
+                    // Two-stage brushed metallic shutter button
+                    Box(
+                        modifier = Modifier
+                            .size(76.dp)
+                            .clip(CircleShape)
+                            .background(
+                                Brush.radialGradient(
+                                    colors = listOf(Color(0xFF525563), Color(0xFF272830)),
+                                ),
+                            )
+                            .border(2.5.dp, Color(0xFFD4D4DC), CircleShape)
+                            .clickable(enabled = hasCameraPermission && !state.isCapturing) {
+                                val capture = imageCapture ?: return@clickable
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                fun snapOne() {
+                                    capture.takePicture(
+                                        ContextCompat.getMainExecutor(context),
+                                        object : ImageCapture.OnImageCapturedCallback() {
+                                            override fun onCaptureSuccess(image: ImageProxy) {
+                                                val bmp = imageProxyToBitmap(
+                                                    image = image,
+                                                    mirror = state.lensFacing == CameraSelector.LENS_FACING_FRONT,
+                                                )
+                                                image.close()
+                                                viewModel.handleCapturedBitmap(bmp) { snapOne() }
+                                            }
+
+                                            override fun onError(exception: ImageCaptureException) {
+                                                viewModel.onCaptureFailed(
+                                                    "Capture failed: ${exception.localizedMessage}",
+                                                )
+                                            }
+                                        },
+                                    )
+                                }
+                                viewModel.triggerCapture { snapOne() }
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(56.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    Brush.verticalGradient(
+                                        colors = if (state.isCapturing) {
+                                            listOf(Color(0xFFFBBF24), Color(0xFFD97706))
+                                        } else {
+                                            listOf(Color(0xFFF4F4F5), Color(0xFFA1A1AA))
+                                        },
+                                    ),
+                                )
+                                .border(1.dp, Color(0xFF18181B), CircleShape),
+                        )
+                    }
+
+                    Surface(
+                        shape = CircleShape,
+                        color = Color(0xFF202128),
+                        border = BorderStroke(1.5.dp, Color(0xFF474A57)),
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clickable { viewModel.toggleCameraLens() },
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Rounded.Cameraswitch,
+                                contentDescription = "Switch camera",
+                                tint = Color(0xFFE4E4E7),
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -762,20 +835,29 @@ private fun TopCameraBar(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Surface(
-            color = if (state.minimalMode) Color(0xFF23232D) else Color.Transparent,
-            shape = RoundedCornerShape(6.dp),
-            modifier = Modifier.clickable { onToggleMinimal() },
-        ) {
-            Text(
-                text = if (state.minimalMode) "MIN" else "AAGAM",
-                color = if (state.minimalMode) Color(0xFF38BDF8) else Color(0xFFF4F4F5),
-                fontSize = 13.sp,
-                fontFamily = FontFamily.Monospace,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 1.2.sp,
-                modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                modifier = Modifier
+                    .size(7.dp)
+                    .clip(CircleShape)
+                    .background(if (state.isCapturing) Color(0xFFEF4444) else Color(0xFF22C55E)),
             )
+            Spacer(modifier = Modifier.width(6.dp))
+            Surface(
+                color = if (state.minimalMode) Color(0xFF23232D) else Color.Transparent,
+                shape = RoundedCornerShape(6.dp),
+                modifier = Modifier.clickable { onToggleMinimal() },
+            ) {
+                Text(
+                    text = if (state.minimalMode) "MIN" else "AAGAM",
+                    color = if (state.minimalMode) Color(0xFF38BDF8) else Color(0xFFF4F4F5),
+                    fontSize = 13.sp,
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 1.2.sp,
+                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
+                )
+            }
         }
 
         Row(verticalAlignment = Alignment.CenterVertically) {
