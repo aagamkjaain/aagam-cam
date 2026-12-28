@@ -18,6 +18,7 @@ import com.aagam.cam.model.AspectRatioOption
 import com.aagam.cam.model.CameraProfile
 import com.aagam.cam.model.DateStampStyle
 import com.aagam.cam.model.FilterSettings
+import com.aagam.cam.model.LightLeakStyle
 import com.aagam.cam.model.PrintFrameStyle
 import java.io.ByteArrayOutputStream
 import java.text.SimpleDateFormat
@@ -149,6 +150,10 @@ object ImagePipeline {
             applyFilmGrain(output, settings.grain)
         }
 
+        if (settings.lightLeakStyle != LightLeakStyle.NONE) {
+            applyLightLeak(canvas, width, height, settings.lightLeakStyle)
+        }
+
         if (settings.digicamCrunch) {
             applyDigicamCrunch(canvas, output)
         }
@@ -195,6 +200,59 @@ object ImagePipeline {
         val targetW = (source.width * scale).roundToInt().coerceAtLeast(1)
         val targetH = (source.height * scale).roundToInt().coerceAtLeast(1)
         return Bitmap.createScaledBitmap(source, targetW, targetH, true)
+    }
+
+    private fun applyLightLeak(
+        canvas: Canvas,
+        width: Int,
+        height: Int,
+        leakStyle: LightLeakStyle,
+    ) {
+        val (cx, cy, colors) = when (leakStyle) {
+            LightLeakStyle.WARM_EDGE -> Triple(
+                width * 0.08f,
+                height * 0.25f,
+                intArrayOf(
+                    Color.argb(190, 255, 130, 40),
+                    Color.argb(95, 255, 190, 80),
+                    Color.TRANSPARENT,
+                ),
+            )
+            LightLeakStyle.AMBER_STREAK -> Triple(
+                width * 0.92f,
+                height * 0.45f,
+                intArrayOf(
+                    Color.argb(200, 255, 165, 35),
+                    Color.argb(110, 255, 95, 35),
+                    Color.TRANSPARENT,
+                ),
+            )
+            LightLeakStyle.CRIMSON_BURN -> Triple(
+                width * 0.15f,
+                height * 0.85f,
+                intArrayOf(
+                    Color.argb(215, 240, 42, 62),
+                    Color.argb(110, 255, 115, 45),
+                    Color.TRANSPARENT,
+                ),
+            )
+            LightLeakStyle.NONE -> return
+        }
+
+        val radius = max(width, height) * 0.65f
+        val gradient = RadialGradient(
+            cx,
+            cy,
+            radius,
+            colors,
+            floatArrayOf(0f, 0.42f, 1f),
+            Shader.TileMode.CLAMP,
+        )
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = gradient
+            xfermode = PorterDuffXfermode(PorterDuff.Mode.SCREEN)
+        }
+        canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), paint)
     }
 
     private fun applyDoubleExposure(

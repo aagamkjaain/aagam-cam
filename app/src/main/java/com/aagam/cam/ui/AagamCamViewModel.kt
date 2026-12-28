@@ -19,6 +19,7 @@ import com.aagam.cam.model.CameraProfiles
 import com.aagam.cam.model.DateStampStyle
 import com.aagam.cam.model.FilterSettings
 import com.aagam.cam.model.FlashModeOption
+import com.aagam.cam.model.LightLeakStyle
 import com.aagam.cam.model.PrintFrameStyle
 import com.aagam.cam.model.TimerOption
 import com.aagam.cam.processing.BoothMode
@@ -77,6 +78,9 @@ data class AagamCamUiState(
     val zoomRatio: Float = 1.0f,
     val exposureOffset: Float = 0.0f,
     val showGrid: Boolean = false,
+    val soundEnabled: Boolean = true,
+    val printAnimationEnabled: Boolean = true,
+    val developingPreview: Bitmap? = null,
     val showGallery: Boolean = false,
     val showCollage: Boolean = false,
     val collageBitmaps: List<Bitmap> = emptyList(),
@@ -171,6 +175,25 @@ class AagamCamViewModel(application: Application) : AndroidViewModel(application
         _uiState.update { state ->
             val next = values[(values.indexOf(state.filterSettings.printFrameStyle) + 1) % values.size]
             state.copy(filterSettings = state.filterSettings.copy(printFrameStyle = next))
+        }
+    }
+
+    fun cycleLightLeakStyle() {
+        val values = LightLeakStyle.entries
+        _uiState.update { state ->
+            val next = values[(values.indexOf(state.filterSettings.lightLeakStyle) + 1) % values.size]
+            state.copy(filterSettings = state.filterSettings.copy(lightLeakStyle = next))
+        }
+    }
+
+    fun toggleSound() {
+        _uiState.update { it.copy(soundEnabled = !it.soundEnabled) }
+    }
+
+    fun dismissDevelopingPreview() {
+        _uiState.update { state ->
+            state.developingPreview?.recycle()
+            state.copy(developingPreview = null)
         }
     }
 
@@ -404,6 +427,7 @@ class AagamCamViewModel(application: Application) : AndroidViewModel(application
         pendingBoothFrames.clear()
 
         viewModelScope.launch {
+            var previewCopy: Bitmap? = null
             val savedUri = withContext(Dispatchers.Default) {
                 val processedFrames = framesToProcess.map { frame ->
                     val processed = ImagePipeline.processBitmap(
@@ -427,6 +451,13 @@ class AagamCamViewModel(application: Application) : AndroidViewModel(application
                     processedFrames.first()
                 }
 
+                if (snapshot.printAnimationEnabled) {
+                    previewCopy = ImagePipeline.scaleDownIfNeeded(finalBitmap, 720)
+                    if (previewCopy === finalBitmap) {
+                        previewCopy = finalBitmap.copy(Bitmap.Config.ARGB_8888, false)
+                    }
+                }
+
                 val uri = MediaStoreSaver.saveBitmap(
                     context = getApplication(),
                     bitmap = finalBitmap,
@@ -436,9 +467,11 @@ class AagamCamViewModel(application: Application) : AndroidViewModel(application
                 uri
             }
             _uiState.update {
+                it.developingPreview?.recycle()
                 it.copy(
                     isCapturing = false,
                     boothShotIndex = 0,
+                    developingPreview = if (savedUri != null) previewCopy else null,
                     lastSavedUri = savedUri ?: it.lastSavedUri,
                     statusMessage = if (savedUri != null) {
                         "Saved to Pictures/AagamCam"

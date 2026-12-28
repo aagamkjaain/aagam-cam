@@ -56,6 +56,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.aagam.cam.model.CameraProfiles
 import com.aagam.cam.model.DateStampStyle
+import com.aagam.cam.model.LightLeakStyle
 import com.aagam.cam.model.PrintFrameStyle
 import com.aagam.cam.processing.ImagePipeline
 
@@ -335,6 +336,11 @@ fun PhotoEditorScreen(
                         label = "Frame: ${state.filterSettings.printFrameStyle.label}",
                         active = state.filterSettings.printFrameStyle != PrintFrameStyle.NONE,
                         onClick = viewModel::cyclePrintFrameStyle,
+                    )
+                    ToggleChip(
+                        label = "Leak: ${state.filterSettings.lightLeakStyle.label}",
+                        active = state.filterSettings.lightLeakStyle != LightLeakStyle.NONE,
+                        onClick = viewModel::cycleLightLeakStyle,
                     )
                     ToggleChip(
                         label = "Fisheye",

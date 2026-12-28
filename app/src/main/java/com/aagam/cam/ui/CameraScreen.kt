@@ -26,6 +26,8 @@ import androidx.camera.video.Recording
 import androidx.camera.video.VideoCapture
 import androidx.camera.video.VideoRecordEvent
 import androidx.camera.view.PreviewView
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -33,6 +35,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -51,6 +54,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -110,9 +114,11 @@ import com.aagam.cam.model.CameraCategory
 import com.aagam.cam.model.CameraProfiles
 import com.aagam.cam.model.DateStampStyle
 import com.aagam.cam.model.FlashModeOption
+import com.aagam.cam.model.LightLeakStyle
 import com.aagam.cam.model.PrintFrameStyle
 import com.aagam.cam.processing.BoothMode
 import com.aagam.cam.processing.ImagePipeline
+import com.aagam.cam.processing.ShutterSoundPlayer
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -144,6 +150,7 @@ fun CameraScreen(
     var liveFrame by remember { mutableStateOf<ImageBitmap?>(null) }
     val analysisExecutor = remember { Executors.newSingleThreadExecutor() }
     val liveFrameFont = remember { FontFamily(Font(R.font.martian_mono)) }
+    val soundPlayer = remember { ShutterSoundPlayer() }
 
     val liveColorFilter = remember(
         state.selectedProfile,
@@ -266,6 +273,7 @@ fun CameraScreen(
             activeRecording?.stop()
             boundCamera = null
             analysisExecutor.shutdown()
+            soundPlayer.release()
         }
     }
 
@@ -512,6 +520,7 @@ fun CameraScreen(
                                 val point = factory.createPoint(offset.x, offset.y)
                                 val action = FocusMeteringAction.Builder(point).build()
                                 boundCamera?.cameraControl?.startFocusAndMetering(action)
+                                soundPlayer.playFocus(state.soundEnabled)
                             }
                         },
                 ) {
@@ -700,6 +709,55 @@ fun CameraScreen(
                             )
                         }
                     }
+
+                    state.developingPreview?.let { devBmp ->
+                        var developed by remember(devBmp) { mutableStateOf(false) }
+                        LaunchedEffect(devBmp) {
+                            developed = true
+                            kotlinx.coroutines.delay(2400L)
+                            viewModel.dismissDevelopingPreview()
+                        }
+                        val photoAlpha by animateFloatAsState(
+                            targetValue = if (developed) 1f else 0.12f,
+                            animationSpec = tween(durationMillis = 950),
+                            label = "printDevelopAlpha",
+                        )
+                        Surface(
+                            color = Color(0xFFF7F5F0),
+                            shape = RoundedCornerShape(8.dp),
+                            shadowElevation = 10.dp,
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .padding(12.dp)
+                                .size(width = 92.dp, height = 114.dp)
+                                .clickable {
+                                    viewModel.dismissDevelopingPreview()
+                                    state.lastSavedUri?.let { viewModel.openUriInEditor(it) }
+                                },
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(6.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                            ) {
+                                Image(
+                                    bitmap = devBmp.asImageBitmap(),
+                                    contentDescription = "Developing print",
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxWidth()
+                                        .alpha(photoAlpha),
+                                )
+                                Text(
+                                    text = "DEVELOPING",
+                                    color = Color(0xFF71717A),
+                                    fontSize = 7.sp,
+                                    fontFamily = FontFamily.Monospace,
+                                    modifier = Modifier.padding(top = 4.dp),
+                                )
+                            }
+                        }
+                    }
                 }
             } else {
                 PermissionCard(
@@ -716,6 +774,8 @@ fun CameraScreen(
                 onZoomChange = viewModel::setZoomRatio,
                 onCycleDateStamp = viewModel::cycleDateStampStyle,
                 onCyclePrintFrame = viewModel::cyclePrintFrameStyle,
+                onCycleLightLeak = viewModel::cycleLightLeakStyle,
+                onToggleSound = viewModel::toggleSound,
             )
         }
 
@@ -879,9 +939,13 @@ fun CameraScreen(
 
                                     activeRecording = pending.start(ContextCompat.getMainExecutor(context)) { event ->
                                         when (event) {
-                                            is VideoRecordEvent.Start -> viewModel.onRecordingStarted()
+                                            is VideoRecordEvent.Start -> {
+                                                soundPlayer.playRecordStart(state.soundEnabled)
+                                                viewModel.onRecordingStarted()
+                                            }
                                             is VideoRecordEvent.Finalize -> {
                                                 activeRecording = null
+                                                soundPlayer.playRecordStop(state.soundEnabled)
                                                 viewModel.onRecordingFinished(
                                                     saved = !event.hasError(),
                                                     message = if (event.hasError()) {
@@ -896,6 +960,7 @@ fun CameraScreen(
                                 } else {
                                     val capture = imageCapture ?: return@clickable
                                     fun snapOne() {
+                                        soundPlayer.playShutter(state.soundEnabled)
                                         capture.takePicture(
                                             ContextCompat.getMainExecutor(context),
                                             object : ImageCapture.OnImageCapturedCallback() {
@@ -1114,6 +1179,8 @@ private fun QuickControlsDrawer(
     onZoomChange: (Float) -> Unit,
     onCycleDateStamp: () -> Unit,
     onCyclePrintFrame: () -> Unit,
+    onCycleLightLeak: () -> Unit,
+    onToggleSound: () -> Unit,
 ) {
     Surface(
         color = Color(0xFF15151A),
@@ -1143,7 +1210,10 @@ private fun QuickControlsDrawer(
                 valueRange = 1f..4f,
                 colors = SliderDefaults.colors(thumbColor = Color(0xFF38BDF8), activeTrackColor = Color(0xFF38BDF8)),
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 ToggleChip(
                     label = "Date: ${state.filterSettings.dateStampStyle.label}",
                     active = state.filterSettings.dateStampStyle != DateStampStyle.OFF,
@@ -1153,6 +1223,16 @@ private fun QuickControlsDrawer(
                     label = "Frame: ${state.filterSettings.printFrameStyle.label}",
                     active = state.filterSettings.printFrameStyle != PrintFrameStyle.NONE,
                     onClick = onCyclePrintFrame,
+                )
+                ToggleChip(
+                    label = "Leak: ${state.filterSettings.lightLeakStyle.label}",
+                    active = state.filterSettings.lightLeakStyle != LightLeakStyle.NONE,
+                    onClick = onCycleLightLeak,
+                )
+                ToggleChip(
+                    label = if (state.soundEnabled) "Sound: ON" else "Sound: OFF",
+                    active = state.soundEnabled,
+                    onClick = onToggleSound,
                 )
             }
         }

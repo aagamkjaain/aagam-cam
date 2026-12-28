@@ -40,6 +40,13 @@ enum class PrintFrameStyle(val label: String) {
     ROUND("Round"),
 }
 
+enum class LightLeakStyle(val label: String) {
+    NONE("Off"),
+    WARM_EDGE("Warm"),
+    AMBER_STREAK("Amber"),
+    CRIMSON_BURN("Crimson"),
+}
+
 enum class CameraCategory(val label: String) {
     DIGICAM("Digicam"),
     SPECIAL("Special"),
@@ -78,6 +85,7 @@ data class FilterSettings(
     val fisheye: Boolean = false,
     val kiraSparkle: Boolean = false,
     val digicamCrunch: Boolean = false,
+    val lightLeakStyle: LightLeakStyle = LightLeakStyle.NONE,
     val dateStampStyle: DateStampStyle = DateStampStyle.CLASSIC_LCD,
     val printFrameStyle: PrintFrameStyle = PrintFrameStyle.NONE,
 )
