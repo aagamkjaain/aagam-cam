@@ -9,9 +9,11 @@ import androidx.lifecycle.viewModelScope
 import com.aagam.cam.model.AspectRatioOption
 import com.aagam.cam.model.CameraProfile
 import com.aagam.cam.model.CameraProfiles
+import com.aagam.cam.model.DateStampStyle
 import com.aagam.cam.model.FilterSettings
 import com.aagam.cam.model.FlashModeOption
 import com.aagam.cam.model.TimerOption
+import com.aagam.cam.processing.FilmRollItem
 import com.aagam.cam.processing.ImagePipeline
 import com.aagam.cam.processing.MediaStoreSaver
 import kotlinx.coroutines.Dispatchers
@@ -29,6 +31,8 @@ data class AagamCamUiState(
     val filterSettings: FilterSettings = FilterSettings(
         grain = CameraProfiles.all.first().defaultGrain,
         vignette = CameraProfiles.all.first().defaultVignette,
+        bloom = CameraProfiles.all.first().defaultBloom,
+        chromaticAberration = CameraProfiles.all.first().defaultChromaticAberration,
     ),
     val aspectRatio: AspectRatioOption = AspectRatioOption.RATIO_4_3,
     val flashMode: FlashModeOption = FlashModeOption.OFF,
@@ -36,6 +40,9 @@ data class AagamCamUiState(
     val lensFacing: Int = CameraSelector.LENS_FACING_BACK,
     val zoomRatio: Float = 1.0f,
     val exposureOffset: Float = 0.0f,
+    val showGrid: Boolean = false,
+    val showGallery: Boolean = false,
+    val filmRoll: List<FilmRollItem> = emptyList(),
     val countdownSeconds: Int = 0,
     val isCapturing: Boolean = false,
     val isSaving: Boolean = false,
@@ -58,6 +65,8 @@ class AagamCamViewModel(application: Application) : AndroidViewModel(application
                 filterSettings = state.filterSettings.copy(
                     grain = profile.defaultGrain,
                     vignette = profile.defaultVignette,
+                    bloom = profile.defaultBloom,
+                    chromaticAberration = profile.defaultChromaticAberration,
                 ),
             )
         }
@@ -65,6 +74,18 @@ class AagamCamViewModel(application: Application) : AndroidViewModel(application
 
     fun updateFilterSettings(transform: (FilterSettings) -> FilterSettings) {
         _uiState.update { it.copy(filterSettings = transform(it.filterSettings)) }
+    }
+
+    fun cycleDateStampStyle() {
+        val values = DateStampStyle.entries
+        _uiState.update { state ->
+            val next = values[(values.indexOf(state.filterSettings.dateStampStyle) + 1) % values.size]
+            state.copy(filterSettings = state.filterSettings.copy(dateStampStyle = next))
+        }
+    }
+
+    fun toggleGrid() {
+        _uiState.update { it.copy(showGrid = !it.showGrid) }
     }
 
     fun cycleAspectRatio() {
@@ -108,6 +129,24 @@ class AagamCamViewModel(application: Application) : AndroidViewModel(application
 
     fun setExposureOffset(offset: Float) {
         _uiState.update { it.copy(exposureOffset = offset.coerceIn(-1f, 1f)) }
+    }
+
+    fun openGallery() {
+        _uiState.update { it.copy(showGallery = true) }
+        refreshFilmRoll()
+    }
+
+    fun closeGallery() {
+        _uiState.update { it.copy(showGallery = false) }
+    }
+
+    fun refreshFilmRoll() {
+        viewModelScope.launch {
+            val items = withContext(Dispatchers.IO) {
+                MediaStoreSaver.listAagamCamPhotos(getApplication())
+            }
+            _uiState.update { it.copy(filmRoll = items) }
+        }
     }
 
     fun triggerCapture(onReadyToCapture: () -> Unit) {
@@ -160,6 +199,7 @@ class AagamCamViewModel(application: Application) : AndroidViewModel(application
                     },
                 )
             }
+            if (savedUri != null) refreshFilmRoll()
         }
     }
 
@@ -180,7 +220,7 @@ class AagamCamViewModel(application: Application) : AndroidViewModel(application
             }
             _uiState.update {
                 if (bitmap != null) {
-                    it.copy(editorBitmap = bitmap)
+                    it.copy(editorBitmap = bitmap, showGallery = false)
                 } else {
                     it.copy(statusMessage = "Unable to load selected photo")
                 }
@@ -229,6 +269,7 @@ class AagamCamViewModel(application: Application) : AndroidViewModel(application
                     },
                 )
             }
+            if (savedUri != null) refreshFilmRoll()
         }
     }
 

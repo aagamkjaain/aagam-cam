@@ -6,12 +6,15 @@ import android.graphics.Color
 import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
 import android.graphics.Paint
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
 import android.graphics.RadialGradient
 import android.graphics.Rect
 import android.graphics.Shader
 import android.graphics.Typeface
 import com.aagam.cam.model.AspectRatioOption
 import com.aagam.cam.model.CameraProfile
+import com.aagam.cam.model.DateStampStyle
 import com.aagam.cam.model.FilterSettings
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -31,11 +34,9 @@ object ImagePipeline {
         val matrix = ColorMatrix()
 
         if (profile.monochrome) {
-            val sat = 1f - t
-            matrix.setSaturation(sat)
+            matrix.setSaturation(1f - t)
         } else {
-            val targetSat = lerp(1f, profile.saturation, t)
-            matrix.setSaturation(targetSat)
+            matrix.setSaturation(lerp(1f, profile.saturation, t))
         }
 
         val contrast = lerp(1f, profile.contrast, t)
@@ -96,6 +97,18 @@ object ImagePipeline {
             scaled.recycle()
         }
 
+        if (settings.bloom > 0.02f) {
+            applyHighlightBloom(canvas, output, settings.bloom)
+        }
+
+        if (!profile.monochrome && settings.chromaticAberration > 0.02f) {
+            applyChromaticAberration(output, settings.chromaticAberration)
+        }
+
+        if (profile.scanlines) {
+            drawVhsScanlines(canvas, width, height)
+        }
+
         if (settings.vignette > 0.01f) {
             drawVignette(canvas, width, height, settings.vignette)
         }
@@ -104,8 +117,8 @@ object ImagePipeline {
             applyFilmGrain(output, settings.grain)
         }
 
-        if (settings.dateStampEnabled) {
-            drawDateStamp(canvas, width, height)
+        if (settings.dateStampStyle != DateStampStyle.OFF) {
+            drawDateStamp(canvas, width, height, settings.dateStampStyle)
         }
 
         return if (settings.printFrameEnabled) {
@@ -146,6 +159,86 @@ object ImagePipeline {
         val targetW = (source.width * scale).roundToInt().coerceAtLeast(1)
         val targetH = (source.height * scale).roundToInt().coerceAtLeast(1)
         return Bitmap.createScaledBitmap(source, targetW, targetH, true)
+    }
+
+    private fun applyHighlightBloom(canvas: Canvas, bitmap: Bitmap, amount: Float) {
+        val smallW = (bitmap.width / 10).coerceAtLeast(32)
+        val smallH = (bitmap.height / 10).coerceAtLeast(32)
+        val downsampled = Bitmap.createScaledBitmap(bitmap, smallW, smallH, true)
+
+        val pixels = IntArray(smallW * smallH)
+        downsampled.getPixels(pixels, 0, smallW, 0, 0, smallW, smallH)
+
+        // Isolate highlights above luminance threshold
+        for (i in pixels.indices) {
+            val px = pixels[i]
+            val r = (px ushr 16) and 0xFF
+            val g = (px ushr 8) and 0xFF
+            val b = px and 0xFF
+            val lum = (r * 77 + g * 150 + b * 29) shr 8
+            if (lum < 175) {
+                pixels[i] = 0
+            } else {
+                val boost = ((lum - 175) / 80f).coerceIn(0f, 1f)
+                val a = (boost * 255).roundToInt()
+                pixels[i] = (a shl 24) or (r shl 16) or (g shl 8) or b
+            }
+        }
+        downsampled.setPixels(pixels, 0, smallW, 0, 0, smallW, smallH)
+
+        // Second pass upscale/downsample for soft halation spread
+        val soft = Bitmap.createScaledBitmap(downsampled, smallW / 2, smallH / 2, true)
+        downsampled.recycle()
+
+        val bloomPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+            alpha = (amount.coerceIn(0f, 1f) * 145).roundToInt()
+            xfermode = PorterDuffXfermode(PorterDuff.Mode.SCREEN)
+        }
+        canvas.drawBitmap(
+            soft,
+            null,
+            Rect(0, 0, bitmap.width, bitmap.height),
+            bloomPaint,
+        )
+        soft.recycle()
+    }
+
+    private fun applyChromaticAberration(bitmap: Bitmap, amount: Float) {
+        val w = bitmap.width
+        val h = bitmap.height
+        val shift = (amount.coerceIn(0f, 1f) * max(w, h) * 0.0035f).roundToInt().coerceAtLeast(1)
+        val src = IntArray(w * h)
+        bitmap.getPixels(src, 0, w, 0, 0, w, h)
+        val dst = src.copyOf()
+
+        for (y in 0 until h) {
+            val rowOffset = y * w
+            for (x in shift until (w - shift)) {
+                val idx = rowOffset + x
+                val left = src[idx - shift]
+                val right = src[idx + shift]
+                val center = src[idx]
+                val a = center and 0xFF000000.toInt()
+                val r = (left ushr 16) and 0xFF
+                val g = (center ushr 8) and 0xFF
+                val b = right and 0xFF
+                dst[idx] = a or (r shl 16) or (g shl 8) or b
+            }
+        }
+        bitmap.setPixels(dst, 0, w, 0, 0, w, h)
+    }
+
+    private fun drawVhsScanlines(canvas: Canvas, width: Int, height: Int) {
+        val step = max(4, height / 240)
+        val paint = Paint().apply {
+            color = Color.argb(38, 12, 14, 18)
+            strokeWidth = max(1f, step * 0.4f)
+        }
+        var y = 0f
+        while (y < height) {
+            canvas.drawLine(0f, y, width.toFloat(), y, paint)
+            y += step
+        }
     }
 
     private fun drawVignette(canvas: Canvas, width: Int, height: Int, strength: Float) {
@@ -202,19 +295,39 @@ object ImagePipeline {
         bitmap.setPixels(pixels, 0, w, 0, 0, w, h)
     }
 
-    private fun drawDateStamp(canvas: Canvas, width: Int, height: Int) {
-        val dateText = SimpleDateFormat("''yy MM dd", Locale.US).format(Date())
+    private fun drawDateStamp(
+        canvas: Canvas,
+        width: Int,
+        height: Int,
+        style: DateStampStyle,
+    ) {
+        val dateText = SimpleDateFormat(style.pattern, Locale.US)
+            .format(Date())
+            .uppercase(Locale.US)
         val textSize = max(20f, min(width, height) * 0.036f)
         val marginX = width * 0.045f
         val marginY = height * 0.045f
 
+        val textColor = when (style) {
+            DateStampStyle.CLASSIC_LCD -> Color.argb(235, 255, 118, 36)
+            DateStampStyle.DIGICAM_DOT -> Color.argb(235, 245, 245, 245)
+            DateStampStyle.FILM_TEXT -> Color.argb(235, 255, 178, 72)
+            DateStampStyle.OFF -> return
+        }
+        val glowColor = when (style) {
+            DateStampStyle.CLASSIC_LCD -> Color.argb(180, 255, 68, 0)
+            DateStampStyle.DIGICAM_DOT -> Color.argb(160, 0, 0, 0)
+            DateStampStyle.FILM_TEXT -> Color.argb(160, 255, 110, 0)
+            DateStampStyle.OFF -> return
+        }
+
         val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.argb(235, 255, 118, 36)
+            color = textColor
             this.textSize = textSize
             typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
             textAlign = Paint.Align.RIGHT
             letterSpacing = 0.08f
-            setShadowLayer(textSize * 0.22f, 0f, 0f, Color.argb(180, 255, 68, 0))
+            setShadowLayer(textSize * 0.22f, 0f, 0f, glowColor)
         }
         canvas.drawText(dateText, width - marginX, height - marginY, paint)
     }

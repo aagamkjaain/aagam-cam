@@ -35,20 +35,26 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.Cameraswitch
 import androidx.compose.material.icons.rounded.FlashAuto
 import androidx.compose.material.icons.rounded.FlashOff
 import androidx.compose.material.icons.rounded.FlashOn
+import androidx.compose.material.icons.rounded.GridOff
+import androidx.compose.material.icons.rounded.GridOn
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
@@ -64,15 +70,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -81,6 +90,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.aagam.cam.model.CameraProfiles
+import com.aagam.cam.model.DateStampStyle
 import com.aagam.cam.model.FlashModeOption
 import com.aagam.cam.processing.ImagePipeline
 import java.text.SimpleDateFormat
@@ -90,19 +100,22 @@ import java.util.concurrent.Executors
 import kotlin.math.max
 import kotlin.math.roundToInt
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CameraScreen(
     state: AagamCamUiState,
     hasCameraPermission: Boolean,
     onRequestPermission: () -> Unit,
     onOpenGalleryPicker: () -> Unit,
-    onOpenLastSaved: () -> Unit,
+    onOpenFilmRoll: () -> Unit,
     viewModel: AagamCamViewModel,
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
+    val haptic = LocalHapticFeedback.current
 
     var showControlsDrawer by remember { mutableStateOf(false) }
+    var showCameraShelf by remember { mutableStateOf(false) }
     var boundCamera by remember { mutableStateOf<Camera?>(null) }
     var imageCapture by remember { mutableStateOf<ImageCapture?>(null) }
     var liveFrame by remember { mutableStateOf<ImageBitmap?>(null) }
@@ -213,6 +226,83 @@ fun CameraScreen(
         }
     }
 
+    if (showCameraShelf) {
+        ModalBottomSheet(
+            onDismissRequest = { showCameraShelf = false },
+            containerColor = Color(0xFF141418),
+        ) {
+            Column(modifier = Modifier.padding(horizontal = 18.dp, vertical = 8.dp)) {
+                Text(
+                    text = "SELECT CAMERA BODY",
+                    color = Color.White,
+                    fontSize = 14.sp,
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 1.4.sp,
+                    modifier = Modifier.padding(bottom = 12.dp),
+                )
+                LazyColumn(
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    contentPadding = PaddingValues(bottom = 24.dp),
+                ) {
+                    items(CameraProfiles.all, key = { it.id }) { profile ->
+                        val selected = profile.id == state.selectedProfile.id
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = if (selected) Color(0xFF22222A) else Color(0xFF191920),
+                            border = BorderStroke(
+                                1.dp,
+                                if (selected) profile.badgeColor else Color(0xFF292934),
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    viewModel.selectProfile(profile)
+                                    showCameraShelf = false
+                                },
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text(
+                                            text = profile.name,
+                                            color = Color.White,
+                                            fontSize = 15.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                        )
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Surface(
+                                            color = profile.badgeColor.copy(alpha = 0.16f),
+                                            shape = RoundedCornerShape(4.dp),
+                                        ) {
+                                            Text(
+                                                text = profile.era,
+                                                color = profile.badgeColor,
+                                                fontSize = 10.sp,
+                                                fontFamily = FontFamily.Monospace,
+                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                            )
+                                        }
+                                    }
+                                    Spacer(modifier = Modifier.height(3.dp))
+                                    Text(
+                                        text = profile.subtitle,
+                                        color = Color(0xFFA1A1AA),
+                                        fontSize = 12.sp,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -226,6 +316,7 @@ fun CameraScreen(
             onCycleFlash = viewModel::cycleFlashMode,
             onCycleAspect = viewModel::cycleAspectRatio,
             onCycleTimer = viewModel::cycleTimer,
+            onToggleGrid = viewModel::toggleGrid,
             onToggleTune = { showControlsDrawer = !showControlsDrawer },
         )
 
@@ -269,6 +360,22 @@ fun CameraScreen(
                         )
                     }
 
+                    // Live VHS scanlines preview
+                    if (state.selectedProfile.scanlines) {
+                        Canvas(modifier = Modifier.fillMaxSize()) {
+                            var y = 0f
+                            while (y < size.height) {
+                                drawLine(
+                                    color = Color.Black.copy(alpha = 0.16f),
+                                    start = Offset(0f, y),
+                                    end = Offset(size.width, y),
+                                    strokeWidth = 1.5f,
+                                )
+                                y += 6f
+                            }
+                        }
+                    }
+
                     // Live radial vignette preview
                     if (state.filterSettings.vignette > 0.01f) {
                         val edgeAlpha = (state.filterSettings.vignette.coerceIn(0f, 1f) * 0.72f)
@@ -286,16 +393,28 @@ fun CameraScreen(
                         }
                     }
 
-                    // Top-left retro badge
+                    // Rule-of-thirds grid overlay
+                    if (state.showGrid) {
+                        Canvas(modifier = Modifier.fillMaxSize()) {
+                            val gridColor = Color.White.copy(alpha = 0.25f)
+                            drawLine(gridColor, Offset(size.width / 3f, 0f), Offset(size.width / 3f, size.height), 1f)
+                            drawLine(gridColor, Offset(size.width * 2f / 3f, 0f), Offset(size.width * 2f / 3f, size.height), 1f)
+                            drawLine(gridColor, Offset(0f, size.height / 3f), Offset(size.width, size.height / 3f), 1f)
+                            drawLine(gridColor, Offset(0f, size.height * 2f / 3f), Offset(size.width, size.height * 2f / 3f), 1f)
+                        }
+                    }
+
+                    // Top-left retro HUD badge (tap to open camera shelf)
                     Surface(
-                        color = Color.Black.copy(alpha = 0.55f),
+                        color = Color.Black.copy(alpha = 0.58f),
                         shape = RoundedCornerShape(6.dp),
                         modifier = Modifier
                             .align(Alignment.TopStart)
-                            .padding(10.dp),
+                            .padding(10.dp)
+                            .clickable { showCameraShelf = true },
                     ) {
                         Text(
-                            text = "${state.selectedProfile.name.uppercase()} • ${state.aspectRatio.label}",
+                            text = "${state.selectedProfile.name.uppercase()} • ${state.selectedProfile.era}",
                             color = state.selectedProfile.badgeColor,
                             fontSize = 11.sp,
                             fontFamily = FontFamily.Monospace,
@@ -304,14 +423,40 @@ fun CameraScreen(
                         )
                     }
 
+                    // Top-right EV / Zoom HUD
+                    Surface(
+                        color = Color.Black.copy(alpha = 0.52f),
+                        shape = RoundedCornerShape(6.dp),
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(10.dp),
+                    ) {
+                        Text(
+                            text = "${"%.1f".format(state.zoomRatio)}x  EV ${"%.1f".format(state.exposureOffset)}",
+                            color = Color(0xFFE4E4E7),
+                            fontSize = 10.sp,
+                            fontFamily = FontFamily.Monospace,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                        )
+                    }
+
                     // Bottom-right LCD date stamp preview
-                    if (state.filterSettings.dateStampEnabled) {
-                        val dateText = remember {
-                            SimpleDateFormat("''yy MM dd", Locale.US).format(Date())
+                    if (state.filterSettings.dateStampStyle != DateStampStyle.OFF) {
+                        val dateText = remember(state.filterSettings.dateStampStyle) {
+                            SimpleDateFormat(
+                                state.filterSettings.dateStampStyle.pattern,
+                                Locale.US,
+                            ).format(Date()).uppercase(Locale.US)
+                        }
+                        val stampColor = when (state.filterSettings.dateStampStyle) {
+                            DateStampStyle.CLASSIC_LCD -> Color(0xFFFF7624)
+                            DateStampStyle.DIGICAM_DOT -> Color(0xFFF5F5F5)
+                            DateStampStyle.FILM_TEXT -> Color(0xFFFFB248)
+                            DateStampStyle.OFF -> Color.Transparent
                         }
                         Text(
                             text = dateText,
-                            color = Color(0xFFFF7624),
+                            color = stampColor,
                             fontSize = 14.sp,
                             fontFamily = FontFamily.Monospace,
                             fontWeight = FontWeight.Bold,
@@ -351,11 +496,7 @@ fun CameraScreen(
                 state = state,
                 onExposureChange = viewModel::setExposureOffset,
                 onZoomChange = viewModel::setZoomRatio,
-                onToggleDateStamp = {
-                    viewModel.updateFilterSettings {
-                        it.copy(dateStampEnabled = !it.dateStampEnabled)
-                    }
-                },
+                onCycleDateStamp = viewModel::cycleDateStampStyle,
                 onTogglePrintFrame = {
                     viewModel.updateFilterSettings {
                         it.copy(printFrameEnabled = !it.printFrameEnabled)
@@ -364,32 +505,49 @@ fun CameraScreen(
             )
         }
 
-        // Camera profile selector strip
-        LazyRow(
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        // Camera profile selector strip + Camera Shelf trigger
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            items(CameraProfiles.all, key = { it.id }) { profile ->
-                val selected = profile.id == state.selectedProfile.id
-                Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = if (selected) Color(0xFF23232A) else Color(0xFF151519),
-                    border = BorderStroke(
-                        1.dp,
-                        if (selected) profile.badgeColor else Color(0xFF272730),
-                    ),
-                    modifier = Modifier.clickable { viewModel.selectProfile(profile) },
-                ) {
-                    Column(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
+            IconButton(
+                onClick = { showCameraShelf = true },
+                modifier = Modifier.padding(start = 8.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.CameraAlt,
+                    contentDescription = "All cameras",
+                    tint = state.selectedProfile.badgeColor,
+                )
+            }
+
+            LazyRow(
+                contentPadding = PaddingValues(end = 16.dp, top = 6.dp, bottom = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.weight(1f),
+            ) {
+                items(CameraProfiles.all, key = { it.id }) { profile ->
+                    val selected = profile.id == state.selectedProfile.id
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = if (selected) Color(0xFF23232A) else Color(0xFF151519),
+                        border = BorderStroke(
+                            1.dp,
+                            if (selected) profile.badgeColor else Color(0xFF272730),
+                        ),
+                        modifier = Modifier.clickable { viewModel.selectProfile(profile) },
                     ) {
-                        Text(
-                            text = profile.name,
-                            color = if (selected) Color.White else Color(0xFFA1A1AA),
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold,
-                        )
+                        Column(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            Text(
+                                text = profile.name,
+                                color = if (selected) Color.White else Color(0xFFA1A1AA),
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
                     }
                 }
             }
@@ -409,18 +567,12 @@ fun CameraScreen(
                 border = BorderStroke(1.dp, Color(0xFF32323D)),
                 modifier = Modifier
                     .size(48.dp)
-                    .clickable {
-                        if (state.lastSavedUri != null) {
-                            onOpenLastSaved()
-                        } else {
-                            onOpenGalleryPicker()
-                        }
-                    },
+                    .clickable { onOpenFilmRoll() },
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
                         imageVector = Icons.Rounded.PhotoLibrary,
-                        contentDescription = "Import or edit photo",
+                        contentDescription = "Film roll",
                         tint = Color.White,
                     )
                 }
@@ -435,6 +587,7 @@ fun CameraScreen(
                     .border(3.dp, Color(0xFFE4E4E7), CircleShape)
                     .clickable(enabled = hasCameraPermission && !state.isCapturing) {
                         val capture = imageCapture ?: return@clickable
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                         viewModel.triggerCapture {
                             capture.takePicture(
                                 ContextCompat.getMainExecutor(context),
@@ -495,22 +648,23 @@ private fun TopCameraBar(
     onCycleFlash: () -> Unit,
     onCycleAspect: () -> Unit,
     onCycleTimer: () -> Unit,
+    onToggleGrid: () -> Unit,
     onToggleTune: () -> Unit,
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 14.dp, vertical = 6.dp),
+            .padding(horizontal = 12.dp, vertical = 6.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
             text = "AAGAM CAM",
             color = Color(0xFFF4F4F5),
-            fontSize = 15.sp,
+            fontSize = 14.sp,
             fontFamily = FontFamily.Monospace,
             fontWeight = FontWeight.Bold,
-            letterSpacing = 1.5.sp,
+            letterSpacing = 1.4.sp,
         )
 
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -540,13 +694,19 @@ private fun TopCameraBar(
                 )
             }
 
-            Spacer(modifier = Modifier.width(6.dp))
-
             IconButton(onClick = onCycleTimer) {
                 Icon(
                     imageVector = Icons.Rounded.Timer,
                     contentDescription = "Timer",
                     tint = if (state.timerOption.seconds > 0) Color(0xFF38BDF8) else Color(0xFFA1A1AA),
+                )
+            }
+
+            IconButton(onClick = onToggleGrid) {
+                Icon(
+                    imageVector = if (state.showGrid) Icons.Rounded.GridOn else Icons.Rounded.GridOff,
+                    contentDescription = "Grid",
+                    tint = if (state.showGrid) Color(0xFF38BDF8) else Color(0xFFA1A1AA),
                 )
             }
 
@@ -566,7 +726,7 @@ private fun QuickControlsDrawer(
     state: AagamCamUiState,
     onExposureChange: (Float) -> Unit,
     onZoomChange: (Float) -> Unit,
-    onToggleDateStamp: () -> Unit,
+    onCycleDateStamp: () -> Unit,
     onTogglePrintFrame: () -> Unit,
 ) {
     Surface(
@@ -599,9 +759,9 @@ private fun QuickControlsDrawer(
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 ToggleChip(
-                    label = "Date Stamp",
-                    active = state.filterSettings.dateStampEnabled,
-                    onClick = onToggleDateStamp,
+                    label = "Date: ${state.filterSettings.dateStampStyle.label}",
+                    active = state.filterSettings.dateStampStyle != DateStampStyle.OFF,
+                    onClick = onCycleDateStamp,
                 )
                 ToggleChip(
                     label = "Print Frame",

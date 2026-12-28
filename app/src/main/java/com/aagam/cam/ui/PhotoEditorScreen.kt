@@ -19,7 +19,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Compare
@@ -49,6 +51,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.aagam.cam.model.CameraProfiles
+import com.aagam.cam.model.DateStampStyle
 import com.aagam.cam.processing.ImagePipeline
 
 @Composable
@@ -210,14 +213,32 @@ fun PhotoEditorScreen(
         Surface(
             color = Color(0xFF141418),
             shape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp),
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(250.dp),
         ) {
-            Column(modifier = Modifier.padding(horizontal = 18.dp, vertical = 12.dp)) {
+            Column(
+                modifier = Modifier
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 18.dp, vertical = 12.dp),
+            ) {
                 AdjustmentSlider(
                     label = "Intensity",
                     value = state.filterSettings.intensity,
                     range = 0f..1f,
                     onChange = { v -> viewModel.updateFilterSettings { it.copy(intensity = v) } },
+                )
+                AdjustmentSlider(
+                    label = "Bloom",
+                    value = state.filterSettings.bloom,
+                    range = 0f..1f,
+                    onChange = { v -> viewModel.updateFilterSettings { it.copy(bloom = v) } },
+                )
+                AdjustmentSlider(
+                    label = "Chroma",
+                    value = state.filterSettings.chromaticAberration,
+                    range = 0f..1f,
+                    onChange = { v -> viewModel.updateFilterSettings { it.copy(chromaticAberration = v) } },
                 )
                 AdjustmentSlider(
                     label = "Grain",
@@ -240,13 +261,9 @@ fun PhotoEditorScreen(
                 Spacer(modifier = Modifier.height(6.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     ToggleChip(
-                        label = "Date Stamp",
-                        active = state.filterSettings.dateStampEnabled,
-                        onClick = {
-                            viewModel.updateFilterSettings {
-                                it.copy(dateStampEnabled = !it.dateStampEnabled)
-                            }
-                        },
+                        label = "Date: ${state.filterSettings.dateStampStyle.label}",
+                        active = state.filterSettings.dateStampStyle != DateStampStyle.OFF,
+                        onClick = viewModel::cycleDateStampStyle,
                     )
                     ToggleChip(
                         label = "Print Frame",

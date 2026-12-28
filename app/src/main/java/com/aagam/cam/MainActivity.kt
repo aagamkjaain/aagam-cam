@@ -26,6 +26,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.aagam.cam.ui.AagamCamViewModel
 import com.aagam.cam.ui.CameraScreen
+import com.aagam.cam.ui.GalleryScreen
 import com.aagam.cam.ui.PhotoEditorScreen
 
 class MainActivity : ComponentActivity() {
@@ -82,30 +83,45 @@ class MainActivity : ComponentActivity() {
                         .fillMaxSize()
                         .padding(innerPadding),
                 ) {
-                    if (state.editorBitmap != null) {
-                        PhotoEditorScreen(
-                            state = state,
-                            viewModel = viewModel,
-                        )
-                    } else {
-                        CameraScreen(
-                            state = state,
-                            hasCameraPermission = hasCameraPermission,
-                            onRequestPermission = {
-                                permissionLauncher.launch(Manifest.permission.CAMERA)
-                            },
-                            onOpenGalleryPicker = {
-                                galleryPicker.launch(
-                                    PickVisualMediaRequest(
-                                        ActivityResultContracts.PickVisualMedia.ImageOnly,
-                                    ),
-                                )
-                            },
-                            onOpenLastSaved = {
-                                state.lastSavedUri?.let { viewModel.openUriInEditor(it) }
-                            },
-                            viewModel = viewModel,
-                        )
+                    when {
+                        state.editorBitmap != null -> {
+                            PhotoEditorScreen(
+                                state = state,
+                                viewModel = viewModel,
+                            )
+                        }
+                        state.showGallery -> {
+                            GalleryScreen(
+                                items = state.filmRoll,
+                                onBack = viewModel::closeGallery,
+                                onSelectPhoto = { item -> viewModel.openUriInEditor(item.uri) },
+                                onImportFromSystem = {
+                                    galleryPicker.launch(
+                                        PickVisualMediaRequest(
+                                            ActivityResultContracts.PickVisualMedia.ImageOnly,
+                                        ),
+                                    )
+                                },
+                            )
+                        }
+                        else -> {
+                            CameraScreen(
+                                state = state,
+                                hasCameraPermission = hasCameraPermission,
+                                onRequestPermission = {
+                                    permissionLauncher.launch(Manifest.permission.CAMERA)
+                                },
+                                onOpenGalleryPicker = {
+                                    galleryPicker.launch(
+                                        PickVisualMediaRequest(
+                                            ActivityResultContracts.PickVisualMedia.ImageOnly,
+                                        ),
+                                    )
+                                },
+                                onOpenFilmRoll = viewModel::openGallery,
+                                viewModel = viewModel,
+                            )
+                        }
                     }
                 }
             }

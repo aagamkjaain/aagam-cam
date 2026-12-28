@@ -1,5 +1,6 @@
 package com.aagam.cam.processing
 
+import android.content.ContentUris
 import android.content.ContentValues
 import android.content.Context
 import android.graphics.Bitmap
@@ -15,7 +16,48 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+data class FilmRollItem(
+    val uri: Uri,
+    val name: String,
+    val dateAddedSec: Long,
+)
+
 object MediaStoreSaver {
+
+    fun listAagamCamPhotos(context: Context, limit: Int = 60): List<FilmRollItem> {
+        val items = mutableListOf<FilmRollItem>()
+        val projection = arrayOf(
+            MediaStore.Images.Media._ID,
+            MediaStore.Images.Media.DISPLAY_NAME,
+            MediaStore.Images.Media.DATE_ADDED,
+        )
+        val selection = "${MediaStore.Images.Media.DISPLAY_NAME} LIKE ?"
+        val selectionArgs = arrayOf("AAGAM_%")
+        val sortOrder = "${MediaStore.Images.Media.DATE_ADDED} DESC"
+
+        context.contentResolver.query(
+            MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+            projection,
+            selection,
+            selectionArgs,
+            sortOrder,
+        )?.use { cursor ->
+            val idCol = cursor.getColumnIndexOrThrow(MediaStore.Images.Media._ID)
+            val nameCol = cursor.getColumnIndexOrThrow(MediaStore.Images.Media.DISPLAY_NAME)
+            val dateCol = cursor.getColumnIndexOrThrow(MediaStore.Images.Media.DATE_ADDED)
+            while (cursor.moveToNext() && items.size < limit) {
+                val id = cursor.getLong(idCol)
+                val name = cursor.getString(nameCol) ?: "Photo"
+                val dateAdded = cursor.getLong(dateCol)
+                val uri = ContentUris.withAppendedId(
+                    MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                    id,
+                )
+                items.add(FilmRollItem(uri = uri, name = name, dateAddedSec = dateAdded))
+            }
+        }
+        return items
+    }
 
     fun saveBitmap(context: Context, bitmap: Bitmap, profileId: String): Uri? {
         val timestamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
