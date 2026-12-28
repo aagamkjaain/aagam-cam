@@ -422,6 +422,11 @@ fun CameraScreen(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                 ) {
+                                    CameraBodyIcon(
+                                        profile = profile,
+                                        size = 34.dp,
+                                    )
+                                    Spacer(modifier = Modifier.width(12.dp))
                                     Column(modifier = Modifier.weight(1f)) {
                                         Row(verticalAlignment = Alignment.CenterVertically) {
                                             Text(
@@ -687,14 +692,23 @@ fun CameraScreen(
                         ) {
                             val badgeTitle = state.selectedLut?.let { "LUT: ${it.name}" }
                                 ?: "${state.selectedProfile.name.uppercase()} • ${state.selectedProfile.era}"
-                            Text(
-                                text = badgeTitle,
-                                color = state.selectedProfile.badgeColor,
-                                fontSize = 11.sp,
-                                fontFamily = FontFamily.Monospace,
-                                fontWeight = FontWeight.Bold,
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                            )
+                            ) {
+                                CameraBodyIcon(
+                                    profile = state.selectedProfile,
+                                    size = 18.dp,
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = badgeTitle,
+                                    color = state.selectedProfile.badgeColor,
+                                    fontSize = 11.sp,
+                                    fontFamily = FontFamily.Monospace,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                            }
                         }
 
                         // Top-right EV / Zoom HUD
@@ -945,10 +959,15 @@ fun CameraScreen(
                                 ),
                                 modifier = Modifier.clickable { viewModel.selectProfile(profile) },
                             ) {
-                                Column(
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
                                 ) {
+                                    CameraBodyIcon(
+                                        profile = profile,
+                                        size = 18.dp,
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
                                     Text(
                                         text = profile.name,
                                         color = if (selected) Color.White else Color(0xFFA1A1AA),
