@@ -1,0 +1,708 @@
+package com.aagam.cam.ui
+
+import android.graphics.Bitmap
+import android.graphics.Matrix
+import android.view.ViewGroup
+import androidx.camera.core.Camera
+import androidx.camera.core.CameraSelector
+import androidx.camera.core.FocusMeteringAction
+import androidx.camera.core.ImageAnalysis
+import androidx.camera.core.ImageCapture
+import androidx.camera.core.ImageCaptureException
+import androidx.camera.core.ImageProxy
+import androidx.camera.core.Preview
+import androidx.camera.lifecycle.ProcessCameraProvider
+import androidx.camera.view.PreviewView
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Cameraswitch
+import androidx.compose.material.icons.rounded.FlashAuto
+import androidx.compose.material.icons.rounded.FlashOff
+import androidx.compose.material.icons.rounded.FlashOn
+import androidx.compose.material.icons.rounded.PhotoLibrary
+import androidx.compose.material.icons.rounded.Timer
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.aagam.cam.model.CameraProfiles
+import com.aagam.cam.model.FlashModeOption
+import com.aagam.cam.processing.ImagePipeline
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.concurrent.Executors
+import kotlin.math.max
+import kotlin.math.roundToInt
+
+@Composable
+fun CameraScreen(
+    state: AagamCamUiState,
+    hasCameraPermission: Boolean,
+    onRequestPermission: () -> Unit,
+    onOpenGalleryPicker: () -> Unit,
+    onOpenLastSaved: () -> Unit,
+    viewModel: AagamCamViewModel,
+) {
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+
+    var showControlsDrawer by remember { mutableStateOf(false) }
+    var boundCamera by remember { mutableStateOf<Camera?>(null) }
+    var imageCapture by remember { mutableStateOf<ImageCapture?>(null) }
+    var liveFrame by remember { mutableStateOf<ImageBitmap?>(null) }
+    val analysisExecutor = remember { Executors.newSingleThreadExecutor() }
+
+    val liveColorFilter = remember(
+        state.selectedProfile,
+        state.filterSettings.intensity,
+        state.filterSettings.warmth,
+    ) {
+        val nativeMatrix = ImagePipeline.buildColorMatrix(
+            profile = state.selectedProfile,
+            intensity = state.filterSettings.intensity,
+            extraWarmth = state.filterSettings.warmth,
+        )
+        ColorFilter.colorMatrix(ColorMatrix(nativeMatrix.array))
+    }
+
+    val previewView = remember {
+        PreviewView(context).apply {
+            layoutParams = ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT,
+            )
+            scaleType = PreviewView.ScaleType.FILL_CENTER
+            implementationMode = PreviewView.ImplementationMode.COMPATIBLE
+        }
+    }
+
+    LaunchedEffect(hasCameraPermission, state.lensFacing) {
+        if (!hasCameraPermission) return@LaunchedEffect
+        liveFrame = null
+        val mainExecutor = ContextCompat.getMainExecutor(context)
+        val providerFuture = ProcessCameraProvider.getInstance(context)
+        providerFuture.addListener({
+            val cameraProvider = providerFuture.get()
+            val preview = Preview.Builder().build().also {
+                it.surfaceProvider = previewView.surfaceProvider
+            }
+            val capture = ImageCapture.Builder()
+                .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
+                .build()
+
+            val mirror = state.lensFacing == CameraSelector.LENS_FACING_FRONT
+            val analysis = ImageAnalysis.Builder()
+                .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_RGBA_8888)
+                .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+                .build()
+                .also { imageAnalysis ->
+                    imageAnalysis.setAnalyzer(analysisExecutor) { image ->
+                        try {
+                            val bmp = imageProxyToBitmap(image = image, mirror = mirror)
+                            val imgBmp = bmp.asImageBitmap()
+                            mainExecutor.execute {
+                                liveFrame = imgBmp
+                            }
+                        } finally {
+                            image.close()
+                        }
+                    }
+                }
+
+            val selector = CameraSelector.Builder()
+                .requireLensFacing(state.lensFacing)
+                .build()
+
+            try {
+                cameraProvider.unbindAll()
+                val camera = cameraProvider.bindToLifecycle(
+                    lifecycleOwner,
+                    selector,
+                    preview,
+                    capture,
+                    analysis,
+                )
+                boundCamera = camera
+                imageCapture = capture
+            } catch (e: Exception) {
+                viewModel.onCaptureFailed("Camera unavailable: ${e.localizedMessage}")
+            }
+        }, mainExecutor)
+    }
+
+    LaunchedEffect(state.flashMode, imageCapture) {
+        imageCapture?.flashMode = when (state.flashMode) {
+            FlashModeOption.OFF -> ImageCapture.FLASH_MODE_OFF
+            FlashModeOption.AUTO -> ImageCapture.FLASH_MODE_AUTO
+            FlashModeOption.ON -> ImageCapture.FLASH_MODE_ON
+        }
+    }
+
+    LaunchedEffect(state.zoomRatio, boundCamera) {
+        boundCamera?.cameraControl?.setZoomRatio(state.zoomRatio)
+    }
+
+    LaunchedEffect(state.exposureOffset, boundCamera) {
+        val cam = boundCamera ?: return@LaunchedEffect
+        val range = cam.cameraInfo.exposureState.exposureCompensationRange
+        val idx = (state.exposureOffset * (range.upper - range.lower) / 2f).roundToInt()
+            .coerceIn(range.lower, range.upper)
+        cam.cameraControl.setExposureCompensationIndex(idx)
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            boundCamera = null
+            analysisExecutor.shutdown()
+        }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(0xFF0D0D0F))
+            .statusBarsPadding()
+            .navigationBarsPadding(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        TopCameraBar(
+            state = state,
+            onCycleFlash = viewModel::cycleFlashMode,
+            onCycleAspect = viewModel::cycleAspectRatio,
+            onCycleTimer = viewModel::cycleTimer,
+            onToggleTune = { showControlsDrawer = !showControlsDrawer },
+        )
+
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 8.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (hasCameraPermission) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .aspectRatio(1f / state.aspectRatio.ratio)
+                        .clip(RoundedCornerShape(14.dp))
+                        .border(1.dp, Color(0xFF2B2B32), RoundedCornerShape(14.dp))
+                        .pointerInput(boundCamera) {
+                            detectTapGestures { offset ->
+                                val factory = previewView.meteringPointFactory
+                                val point = factory.createPoint(offset.x, offset.y)
+                                val action = FocusMeteringAction.Builder(point).build()
+                                boundCamera?.cameraControl?.startFocusAndMetering(action)
+                            }
+                        },
+                ) {
+                    AndroidView(
+                        factory = { previewView },
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .alpha(if (liveFrame != null) 0f else 1f),
+                    )
+
+                    liveFrame?.let { frame ->
+                        Image(
+                            bitmap = frame,
+                            contentDescription = "Live filtered viewfinder",
+                            colorFilter = liveColorFilter,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
+
+                    // Live radial vignette preview
+                    if (state.filterSettings.vignette > 0.01f) {
+                        val edgeAlpha = (state.filterSettings.vignette.coerceIn(0f, 1f) * 0.72f)
+                        Canvas(modifier = Modifier.fillMaxSize()) {
+                            val radius = max(size.width, size.height) * 0.72f
+                            drawRect(
+                                brush = Brush.radialGradient(
+                                    0f to Color.Transparent,
+                                    0.52f to Color.Transparent,
+                                    1f to Color(0xFF060608).copy(alpha = edgeAlpha),
+                                    center = center,
+                                    radius = radius,
+                                ),
+                            )
+                        }
+                    }
+
+                    // Top-left retro badge
+                    Surface(
+                        color = Color.Black.copy(alpha = 0.55f),
+                        shape = RoundedCornerShape(6.dp),
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .padding(10.dp),
+                    ) {
+                        Text(
+                            text = "${state.selectedProfile.name.uppercase()} • ${state.aspectRatio.label}",
+                            color = state.selectedProfile.badgeColor,
+                            fontSize = 11.sp,
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                        )
+                    }
+
+                    // Bottom-right LCD date stamp preview
+                    if (state.filterSettings.dateStampEnabled) {
+                        val dateText = remember {
+                            SimpleDateFormat("''yy MM dd", Locale.US).format(Date())
+                        }
+                        Text(
+                            text = dateText,
+                            color = Color(0xFFFF7624),
+                            fontSize = 14.sp,
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .padding(12.dp),
+                        )
+                    }
+
+                    if (state.countdownSeconds > 0) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(Color.Black.copy(alpha = 0.45f)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = state.countdownSeconds.toString(),
+                                color = Color.White,
+                                fontSize = 68.sp,
+                                fontWeight = FontWeight.Bold,
+                                fontFamily = FontFamily.Monospace,
+                            )
+                        }
+                    }
+                }
+            } else {
+                PermissionCard(
+                    onRequestPermission = onRequestPermission,
+                    onOpenGalleryPicker = onOpenGalleryPicker,
+                )
+            }
+        }
+
+        if (showControlsDrawer) {
+            QuickControlsDrawer(
+                state = state,
+                onExposureChange = viewModel::setExposureOffset,
+                onZoomChange = viewModel::setZoomRatio,
+                onToggleDateStamp = {
+                    viewModel.updateFilterSettings {
+                        it.copy(dateStampEnabled = !it.dateStampEnabled)
+                    }
+                },
+                onTogglePrintFrame = {
+                    viewModel.updateFilterSettings {
+                        it.copy(printFrameEnabled = !it.printFrameEnabled)
+                    }
+                },
+            )
+        }
+
+        // Camera profile selector strip
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            items(CameraProfiles.all, key = { it.id }) { profile ->
+                val selected = profile.id == state.selectedProfile.id
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = if (selected) Color(0xFF23232A) else Color(0xFF151519),
+                    border = BorderStroke(
+                        1.dp,
+                        if (selected) profile.badgeColor else Color(0xFF272730),
+                    ),
+                    modifier = Modifier.clickable { viewModel.selectProfile(profile) },
+                ) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Text(
+                            text = profile.name,
+                            color = if (selected) Color.White else Color(0xFFA1A1AA),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                }
+            }
+        }
+
+        // Shutter deck
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 24.dp, vertical = 14.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Surface(
+                shape = CircleShape,
+                color = Color(0xFF1B1B21),
+                border = BorderStroke(1.dp, Color(0xFF32323D)),
+                modifier = Modifier
+                    .size(48.dp)
+                    .clickable {
+                        if (state.lastSavedUri != null) {
+                            onOpenLastSaved()
+                        } else {
+                            onOpenGalleryPicker()
+                        }
+                    },
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Rounded.PhotoLibrary,
+                        contentDescription = "Import or edit photo",
+                        tint = Color.White,
+                    )
+                }
+            }
+
+            // Tactile retro shutter button
+            Box(
+                modifier = Modifier
+                    .size(74.dp)
+                    .clip(CircleShape)
+                    .background(Color(0xFF27272E))
+                    .border(3.dp, Color(0xFFE4E4E7), CircleShape)
+                    .clickable(enabled = hasCameraPermission && !state.isCapturing) {
+                        val capture = imageCapture ?: return@clickable
+                        viewModel.triggerCapture {
+                            capture.takePicture(
+                                ContextCompat.getMainExecutor(context),
+                                object : ImageCapture.OnImageCapturedCallback() {
+                                    override fun onCaptureSuccess(image: ImageProxy) {
+                                        val bmp = imageProxyToBitmap(
+                                            image = image,
+                                            mirror = state.lensFacing == CameraSelector.LENS_FACING_FRONT,
+                                        )
+                                        image.close()
+                                        viewModel.handleCapturedBitmap(bmp)
+                                    }
+
+                                    override fun onError(exception: ImageCaptureException) {
+                                        viewModel.onCaptureFailed(
+                                            "Capture failed: ${exception.localizedMessage}",
+                                        )
+                                    }
+                                },
+                            )
+                        }
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(56.dp)
+                        .clip(CircleShape)
+                        .background(
+                            if (state.isCapturing) Color(0xFFF59E0B) else Color(0xFFFAFAFA),
+                        ),
+                )
+            }
+
+            Surface(
+                shape = CircleShape,
+                color = Color(0xFF1B1B21),
+                border = BorderStroke(1.dp, Color(0xFF32323D)),
+                modifier = Modifier
+                    .size(48.dp)
+                    .clickable { viewModel.toggleCameraLens() },
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Rounded.Cameraswitch,
+                        contentDescription = "Switch camera",
+                        tint = Color.White,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TopCameraBar(
+    state: AagamCamUiState,
+    onCycleFlash: () -> Unit,
+    onCycleAspect: () -> Unit,
+    onCycleTimer: () -> Unit,
+    onToggleTune: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 14.dp, vertical = 6.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = "AAGAM CAM",
+            color = Color(0xFFF4F4F5),
+            fontSize = 15.sp,
+            fontFamily = FontFamily.Monospace,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = 1.5.sp,
+        )
+
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onCycleFlash) {
+                Icon(
+                    imageVector = when (state.flashMode) {
+                        FlashModeOption.OFF -> Icons.Rounded.FlashOff
+                        FlashModeOption.AUTO -> Icons.Rounded.FlashAuto
+                        FlashModeOption.ON -> Icons.Rounded.FlashOn
+                    },
+                    contentDescription = "Flash",
+                    tint = if (state.flashMode == FlashModeOption.OFF) Color(0xFFA1A1AA) else Color(0xFFFACC15),
+                )
+            }
+
+            Surface(
+                color = Color(0xFF1A1A20),
+                shape = RoundedCornerShape(6.dp),
+                modifier = Modifier.clickable { onCycleAspect() },
+            ) {
+                Text(
+                    text = state.aspectRatio.label,
+                    color = Color.White,
+                    fontSize = 12.sp,
+                    fontFamily = FontFamily.Monospace,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                )
+            }
+
+            Spacer(modifier = Modifier.width(6.dp))
+
+            IconButton(onClick = onCycleTimer) {
+                Icon(
+                    imageVector = Icons.Rounded.Timer,
+                    contentDescription = "Timer",
+                    tint = if (state.timerOption.seconds > 0) Color(0xFF38BDF8) else Color(0xFFA1A1AA),
+                )
+            }
+
+            IconButton(onClick = onToggleTune) {
+                Icon(
+                    imageVector = Icons.Rounded.Tune,
+                    contentDescription = "Camera controls",
+                    tint = Color.White,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun QuickControlsDrawer(
+    state: AagamCamUiState,
+    onExposureChange: (Float) -> Unit,
+    onZoomChange: (Float) -> Unit,
+    onToggleDateStamp: () -> Unit,
+    onTogglePrintFrame: () -> Unit,
+) {
+    Surface(
+        color = Color(0xFF15151A),
+        shape = RoundedCornerShape(14.dp),
+        border = BorderStroke(1.dp, Color(0xFF282832)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 4.dp),
+    ) {
+        Column(modifier = Modifier.padding(12.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text("EV ${"%.1f".format(state.exposureOffset)}", color = Color(0xFFD4D4D8), fontSize = 12.sp)
+                Text("Zoom ${"%.1f".format(state.zoomRatio)}x", color = Color(0xFFD4D4D8), fontSize = 12.sp)
+            }
+            Slider(
+                value = state.exposureOffset,
+                onValueChange = onExposureChange,
+                valueRange = -1f..1f,
+                colors = SliderDefaults.colors(thumbColor = Color(0xFFF59E0B), activeTrackColor = Color(0xFFF59E0B)),
+            )
+            Slider(
+                value = state.zoomRatio,
+                onValueChange = onZoomChange,
+                valueRange = 1f..4f,
+                colors = SliderDefaults.colors(thumbColor = Color(0xFF38BDF8), activeTrackColor = Color(0xFF38BDF8)),
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ToggleChip(
+                    label = "Date Stamp",
+                    active = state.filterSettings.dateStampEnabled,
+                    onClick = onToggleDateStamp,
+                )
+                ToggleChip(
+                    label = "Print Frame",
+                    active = state.filterSettings.printFrameEnabled,
+                    onClick = onTogglePrintFrame,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun ToggleChip(
+    label: String,
+    active: Boolean,
+    onClick: () -> Unit,
+) {
+    Surface(
+        shape = RoundedCornerShape(8.dp),
+        color = if (active) Color(0xFF272733) else Color(0xFF191920),
+        border = BorderStroke(1.dp, if (active) Color(0xFFF59E0B) else Color(0xFF2D2D38)),
+        modifier = Modifier.clickable { onClick() },
+    ) {
+        Text(
+            text = label,
+            color = if (active) Color(0xFFFBBF24) else Color(0xFFA1A1AA),
+            fontSize = 12.sp,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+        )
+    }
+}
+
+@Composable
+private fun PermissionCard(
+    onRequestPermission: () -> Unit,
+    onOpenGalleryPicker: () -> Unit,
+) {
+    Surface(
+        color = Color(0xFF16161C),
+        shape = RoundedCornerShape(16.dp),
+        border = BorderStroke(1.dp, Color(0xFF2C2C36)),
+        modifier = Modifier.padding(24.dp),
+    ) {
+        Column(
+            modifier = Modifier.padding(24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text(
+                text = "Camera Permission Needed",
+                color = Color.White,
+                fontSize = 17.sp,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                text = "Allow camera access to shoot with Aagam Cam's CCD & film profiles, or import a photo from your gallery.",
+                color = Color(0xFFA1A1AA),
+                fontSize = 13.sp,
+            )
+            Spacer(modifier = Modifier.height(16.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = Color(0xFF38BDF8),
+                    modifier = Modifier.clickable { onRequestPermission() },
+                ) {
+                    Text(
+                        text = "Enable Camera",
+                        color = Color.Black,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 13.sp,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    )
+                }
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = Color(0xFF272730),
+                    modifier = Modifier.clickable { onOpenGalleryPicker() },
+                ) {
+                    Text(
+                        text = "Import Photo",
+                        color = Color.White,
+                        fontWeight = FontWeight.Medium,
+                        fontSize = 13.sp,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+private fun imageProxyToBitmap(image: ImageProxy, mirror: Boolean): Bitmap {
+    val raw = image.toBitmap()
+    val rotation = image.imageInfo.rotationDegrees.toFloat()
+    val matrix = Matrix().apply {
+        if (rotation != 0f) postRotate(rotation)
+        if (mirror) postScale(-1f, 1f)
+    }
+    if (matrix.isIdentity) return raw
+    val transformed = Bitmap.createBitmap(raw, 0, 0, raw.width, raw.height, matrix, true)
+    if (transformed !== raw) raw.recycle()
+    return transformed
+}
