@@ -1,6 +1,7 @@
 package com.aagam.cam.ui
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -9,8 +10,11 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.aagam.cam.R
 import com.aagam.cam.model.CameraCategory
 import com.aagam.cam.model.CameraProfile
 
@@ -20,6 +24,29 @@ fun CameraBodyIcon(
     modifier: Modifier = Modifier,
     size: Dp = 22.dp,
 ) {
+    val drawableRes = when (profile.id) {
+        "z30" -> R.drawable.cam_z30
+        "z50" -> R.drawable.cam_z50
+        "sony_cybershot" -> R.drawable.cam_sony_cybershot
+        "ccd_2003" -> R.drawable.cam_ccd_2003
+        "ixus_210" -> R.drawable.cam_ixus_210
+        "ixus_95" -> R.drawable.cam_ixus_95
+        "ixus_70" -> R.drawable.cam_ixus_70
+        "a620" -> R.drawable.cam_a620
+        "a2300" -> R.drawable.cam_a2300
+        "a40" -> R.drawable.cam_a40
+        else -> null
+    }
+    if (drawableRes != null) {
+        Image(
+            painter = painterResource(id = drawableRes),
+            contentDescription = profile.name,
+            contentScale = ContentScale.Fit,
+            modifier = modifier.size(width = size * 1.45f, height = size),
+        )
+        return
+    }
+
     val accent = profile.badgeColor
     val isCamcorder = profile.scanlines || profile.id in setOf("dcr", "hdc", "mg330", "nx", "vhs_98")
     val isInstant = profile.id in setOf("sx70", "inst", "inst_w", "instant_800")
