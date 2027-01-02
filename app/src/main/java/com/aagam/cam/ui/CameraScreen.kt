@@ -26,8 +26,11 @@ import androidx.camera.video.Recording
 import androidx.camera.video.VideoCapture
 import androidx.camera.video.VideoRecordEvent
 import androidx.camera.view.PreviewView
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -58,6 +61,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.BatteryFull
 import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.Cameraswitch
 import androidx.compose.material.icons.rounded.FlashAuto
@@ -65,9 +69,13 @@ import androidx.compose.material.icons.rounded.FlashOff
 import androidx.compose.material.icons.rounded.FlashOn
 import androidx.compose.material.icons.rounded.GridOff
 import androidx.compose.material.icons.rounded.GridOn
+import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material.icons.rounded.PhotoLibrary
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -102,6 +110,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -112,6 +121,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.aagam.cam.model.CameraCategory
+import com.aagam.cam.model.CameraProfile
 import com.aagam.cam.model.CameraProfiles
 import com.aagam.cam.model.DateStampStyle
 import com.aagam.cam.model.FlashModeOption
@@ -144,6 +154,18 @@ fun CameraScreen(
 
     var showControlsDrawer by remember { mutableStateOf(false) }
     var showCameraShelf by remember { mutableStateOf(false) }
+    var inspectedProfile by remember { mutableStateOf<CameraProfile?>(null) }
+    var inspectNonce by remember { mutableStateOf(0) }
+    LaunchedEffect(inspectedProfile, inspectNonce) {
+        if (inspectedProfile != null) {
+            kotlinx.coroutines.delay(2800L)
+            inspectedProfile = null
+        }
+    }
+    var selectedStripCategory by remember { mutableStateOf(state.selectedProfile.category) }
+    LaunchedEffect(state.selectedProfile.category) {
+        selectedStripCategory = state.selectedProfile.category
+    }
     var boundCamera by remember { mutableStateOf<Camera?>(null) }
     var imageCapture by remember { mutableStateOf<ImageCapture?>(null) }
     var videoCapture by remember { mutableStateOf<VideoCapture<Recorder>?>(null) }
@@ -279,240 +301,112 @@ fun CameraScreen(
     }
 
     if (showCameraShelf) {
-        ModalBottomSheet(
-            onDismissRequest = { showCameraShelf = false },
-            containerColor = Color(0xFF141418),
-        ) {
-            Column(modifier = Modifier.padding(horizontal = 18.dp, vertical = 8.dp)) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(bottom = 12.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = "SELECT CAMERA BODY",
-                        color = Color.White,
-                        fontSize = 14.sp,
-                        fontFamily = FontFamily.Monospace,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 1.4.sp,
+        CameraLensShelfSheet(
+            state = state,
+            onDismiss = { showCameraShelf = false },
+            onSelectProfile = viewModel::selectProfile,
+            onSelectLut = viewModel::selectLut,
+            onApplyPreset = viewModel::applyPreset,
+            onImportLut = onImportLut,
+            onSavePreset = viewModel::saveCurrentAsPreset,
+            onCycleDateStamp = viewModel::cycleDateStampStyle,
+            onCyclePrintFrame = viewModel::cyclePrintFrameStyle,
+            onCycleLightLeak = viewModel::cycleLightLeakStyle,
+            onToggleKira = {
+                viewModel.updateFilterSettings { it.copy(kiraSparkle = !it.kiraSparkle) }
+            },
+            onToggleFisheye = {
+                viewModel.updateFilterSettings { it.copy(fisheye = !it.fisheye) }
+            },
+            onToggleCrunch = {
+                viewModel.updateFilterSettings { it.copy(digicamCrunch = !it.digicamCrunch) }
+            },
+            onToggleSticker = {
+                viewModel.updateFilterSettings { it.copy(stickerBorder = !it.stickerBorder) }
+            },
+            onClearEffects = {
+                viewModel.updateFilterSettings {
+                    it.copy(
+                        kiraSparkle = false,
+                        fisheye = false,
+                        digicamCrunch = false,
+                        stickerBorder = false,
+                        printFrameStyle = PrintFrameStyle.NONE,
+                        lightLeakStyle = LightLeakStyle.NONE,
                     )
-                    Surface(
-                        color = Color(0xFF23232B),
-                        shape = RoundedCornerShape(8.dp),
-                        border = BorderStroke(1.dp, Color(0xFF38BDF8)),
-                        modifier = Modifier.clickable {
-                            showCameraShelf = false
-                            onImportLut()
-                        },
-                    ) {
-                        Text(
-                            text = "+ .CUBE LUT",
-                            color = Color(0xFF38BDF8),
-                            fontSize = 11.sp,
-                            fontFamily = FontFamily.Monospace,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                        )
-                    }
                 }
-                LazyColumn(
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                    contentPadding = PaddingValues(bottom = 24.dp),
-                ) {
-                    if (state.savedPresets.isNotEmpty()) {
-                        item {
-                            Text(
-                                text = "SAVED PRESETS",
-                                color = Color(0xFFFACC15),
-                                fontSize = 11.sp,
-                                fontFamily = FontFamily.Monospace,
-                                modifier = Modifier.padding(vertical = 4.dp),
-                            )
-                        }
-                        items(state.savedPresets, key = { it.id }) { preset ->
-                            Surface(
-                                shape = RoundedCornerShape(10.dp),
-                                color = Color(0xFF191920),
-                                border = BorderStroke(1.dp, Color(0xFFFACC15).copy(alpha = 0.6f)),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable {
-                                        viewModel.applyPreset(preset)
-                                        showCameraShelf = false
-                                    },
-                            ) {
-                                Text(
-                                    text = preset.name,
-                                    color = Color.White,
-                                    fontSize = 14.sp,
-                                    modifier = Modifier.padding(12.dp),
-                                )
-                            }
-                        }
-                    }
-
-                    if (state.importedLuts.isNotEmpty()) {
-                        item {
-                            Text(
-                                text = "IMPORTED LUTS",
-                                color = Color(0xFF38BDF8),
-                                fontSize = 11.sp,
-                                fontFamily = FontFamily.Monospace,
-                                modifier = Modifier.padding(vertical = 4.dp),
-                            )
-                        }
-                        items(state.importedLuts) { lut ->
-                            val selected = state.selectedLut?.name == lut.name
-                            Surface(
-                                shape = RoundedCornerShape(10.dp),
-                                color = if (selected) Color(0xFF22222A) else Color(0xFF191920),
-                                border = BorderStroke(
-                                    1.dp,
-                                    if (selected) Color(0xFF38BDF8) else Color(0xFF292934),
-                                ),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable {
-                                        viewModel.selectLut(lut)
-                                        showCameraShelf = false
-                                    },
-                            ) {
-                                Text(
-                                    text = lut.name,
-                                    color = Color.White,
-                                    fontSize = 14.sp,
-                                    modifier = Modifier.padding(12.dp),
-                                )
-                            }
-                        }
-                    }
-
-                    CameraCategory.entries.forEach { category ->
-                        val group = CameraProfiles.all.filter { it.category == category }
-                        item {
-                            Text(
-                                text = category.label.uppercase(),
-                                color = Color(0xFFA1A1AA),
-                                fontSize = 11.sp,
-                                fontFamily = FontFamily.Monospace,
-                                modifier = Modifier.padding(top = 6.dp, bottom = 2.dp),
-                            )
-                        }
-                        items(group, key = { it.id }) { profile ->
-                            val selected = profile.id == state.selectedProfile.id && state.selectedLut == null
-                            Surface(
-                                shape = RoundedCornerShape(12.dp),
-                                color = if (selected) Color(0xFF22222A) else Color(0xFF191920),
-                                border = BorderStroke(
-                                    1.dp,
-                                    if (selected) profile.badgeColor else Color(0xFF292934),
-                                ),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable {
-                                        viewModel.selectProfile(profile)
-                                        showCameraShelf = false
-                                    },
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(14.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                ) {
-                                    CameraBodyIcon(
-                                        profile = profile,
-                                        size = 34.dp,
-                                    )
-                                    Spacer(modifier = Modifier.width(12.dp))
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
-                                            Text(
-                                                text = profile.name,
-                                                color = Color.White,
-                                                fontSize = 15.sp,
-                                                fontWeight = FontWeight.SemiBold,
-                                            )
-                                            Spacer(modifier = Modifier.width(8.dp))
-                                            Surface(
-                                                color = profile.badgeColor.copy(alpha = 0.16f),
-                                                shape = RoundedCornerShape(4.dp),
-                                            ) {
-                                                Text(
-                                                    text = profile.era,
-                                                    color = profile.badgeColor,
-                                                    fontSize = 10.sp,
-                                                    fontFamily = FontFamily.Monospace,
-                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                                                )
-                                            }
-                                        }
-                                        Spacer(modifier = Modifier.height(3.dp))
-                                        Text(
-                                            text = profile.subtitle,
-                                            color = Color(0xFFA1A1AA),
-                                            fontSize = 12.sp,
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
+            },
+        )
     }
 
-    Column(
+    Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    colors = listOf(
-                        Color(0xFF25262C),
-                        Color(0xFF141519),
-                        Color(0xFF0E0E11),
-                    ),
-                ),
-            )
-            .statusBarsPadding()
-            .navigationBarsPadding(),
-        horizontalAlignment = Alignment.CenterHorizontally,
+            .background(Color(0xFF132552)),
     ) {
-        TopCameraBar(
-            state = state,
-            onCycleFlash = viewModel::cycleFlashMode,
-            onCycleAspect = viewModel::cycleAspectRatio,
-            onCycleBooth = viewModel::cycleBoothMode,
-            onToggleVideoMode = viewModel::toggleCaptureMode,
-            onCycleTimer = viewModel::cycleTimer,
-            onToggleGrid = viewModel::toggleGrid,
-            onToggleMinimal = viewModel::toggleMinimalMode,
-            onToggleTune = { showControlsDrawer = !showControlsDrawer },
+        Image(
+            painter = painterResource(id = R.drawable.bg_brushed_navy),
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.matchParentSize(),
         )
-
-        // Brushed metallic viewfinder bezel
+        // Subtle metallic bevel highlight at top & vignette at edges
         Box(
             modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 6.dp)
-                .clip(RoundedCornerShape(18.dp))
+                .matchParentSize()
                 .background(
-                    Brush.linearGradient(
-                        colors = listOf(
-                            Color(0xFF34363F),
-                            Color(0xFF1B1C22),
-                            Color(0xFF2C2E36),
-                        ),
+                    Brush.verticalGradient(
+                        0f to Color.White.copy(alpha = 0.14f),
+                        0.06f to Color.Transparent,
+                        0.92f to Color.Transparent,
+                        1f to Color.Black.copy(alpha = 0.35f),
                     ),
-                )
-                .border(1.5.dp, Color(0xFF4A4D59), RoundedCornerShape(18.dp))
-                .padding(6.dp),
-            contentAlignment = Alignment.Center,
+                ),
+        )
+
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding(),
+            horizontalAlignment = Alignment.CenterHorizontally,
         ) {
+            TopCameraBar(
+                state = state,
+                onCycleFlash = viewModel::cycleFlashMode,
+                onCycleAspect = viewModel::cycleAspectRatio,
+                onCycleBooth = viewModel::cycleBoothMode,
+                onToggleVideoMode = viewModel::toggleCaptureMode,
+                onCycleTimer = viewModel::cycleTimer,
+                onToggleGrid = viewModel::toggleGrid,
+                onToggleMinimal = viewModel::toggleMinimalMode,
+                onToggleTune = { showControlsDrawer = !showControlsDrawer },
+            )
+
+            // Glossy black LCD viewfinder bezel (Sony Cyber-shot back style)
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 4.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(Color(0xFF0A0B0F))
+                    .border(
+                        width = 1.5.dp,
+                        brush = Brush.verticalGradient(
+                            colors = listOf(Color(0xFF5A7AC2), Color(0xFF101D40), Color(0xFF3E5E9F)),
+                        ),
+                        shape = RoundedCornerShape(16.dp),
+                    )
+                    .padding(start = 7.dp, end = 7.dp, top = 7.dp, bottom = 4.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth(),
+                    contentAlignment = Alignment.Center,
+                ) {
             if (hasCameraPermission) {
                 Box(
                     modifier = Modifier
@@ -680,30 +574,126 @@ fun CameraScreen(
                         }
                     }
 
-                    // Top-left retro HUD badge (tap to open camera shelf)
+                    // Center AF bracket [   ] (Cyber-shot LCD reticle)
                     if (!state.minimalMode) {
+                        Canvas(
+                            modifier = Modifier
+                                .size(76.dp)
+                                .align(Alignment.Center),
+                        ) {
+                            val arm = 14.dp.toPx()
+                            val stroke = 2.dp.toPx()
+                            val c = Color.White.copy(alpha = 0.85f)
+                            // Top-left
+                            drawLine(c, Offset(0f, 0f), Offset(arm, 0f), stroke)
+                            drawLine(c, Offset(0f, 0f), Offset(0f, arm), stroke)
+                            // Top-right
+                            drawLine(c, Offset(size.width - arm, 0f), Offset(size.width, 0f), stroke)
+                            drawLine(c, Offset(size.width, 0f), Offset(size.width, arm), stroke)
+                            // Bottom-left
+                            drawLine(c, Offset(0f, size.height - arm), Offset(0f, size.height), stroke)
+                            drawLine(c, Offset(0f, size.height), Offset(arm, size.height), stroke)
+                            // Bottom-right
+                            drawLine(c, Offset(size.width - arm, size.height), Offset(size.width, size.height), stroke)
+                            drawLine(c, Offset(size.width, size.height - arm), Offset(size.width, size.height), stroke)
+                        }
+
+                        // Left vertical OSD icon strip (Cyber-shot LCD menu)
+                        Column(
+                            modifier = Modifier
+                                .align(Alignment.CenterStart)
+                                .padding(start = 6.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(Color(0x990A0D14))
+                                .padding(vertical = 6.dp, horizontal = 4.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            LcdOsdButton(
+                                selected = state.captureMode != CaptureMode.PHOTO,
+                                onClick = viewModel::toggleCaptureMode,
+                            ) {
+                                Icon(
+                                    imageVector = if (state.captureMode == CaptureMode.VIDEO) Icons.Rounded.Videocam else Icons.Rounded.PhotoCamera,
+                                    contentDescription = "Mode",
+                                    tint = if (state.captureMode == CaptureMode.VIDEO) Color(0xFFEF4444) else Color.White,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            }
+                            LcdOsdButton(
+                                selected = state.flashMode != FlashModeOption.OFF,
+                                onClick = viewModel::cycleFlashMode,
+                            ) {
+                                Icon(
+                                    imageVector = when (state.flashMode) {
+                                        FlashModeOption.OFF -> Icons.Rounded.FlashOff
+                                        FlashModeOption.AUTO -> Icons.Rounded.FlashAuto
+                                        FlashModeOption.ON -> Icons.Rounded.FlashOn
+                                    },
+                                    contentDescription = "Flash",
+                                    tint = if (state.flashMode == FlashModeOption.OFF) Color(0xFFD4D4D8) else Color(0xFFFACC15),
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            }
+                            LcdOsdButton(
+                                selected = state.timerOption.seconds > 0,
+                                onClick = viewModel::cycleTimer,
+                            ) {
+                                Text(
+                                    text = if (state.timerOption.seconds > 0) "${state.timerOption.seconds}s" else "⏱",
+                                    color = if (state.timerOption.seconds > 0) Color(0xFF38BDF8) else Color(0xFFD4D4D8),
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    fontFamily = FontFamily.Monospace,
+                                )
+                            }
+                            LcdOsdButton(
+                                selected = state.showGrid,
+                                onClick = viewModel::toggleGrid,
+                            ) {
+                                Icon(
+                                    imageVector = if (state.showGrid) Icons.Rounded.GridOn else Icons.Rounded.GridOff,
+                                    contentDescription = "Grid",
+                                    tint = if (state.showGrid) Color(0xFF60A5FA) else Color(0xFFD4D4D8),
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            }
+                            LcdOsdButton(
+                                selected = showControlsDrawer,
+                                onClick = { showControlsDrawer = !showControlsDrawer },
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Settings,
+                                    contentDescription = "Settings",
+                                    tint = if (showControlsDrawer) Color(0xFF60A5FA) else Color(0xFFD4D4D8),
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            }
+                        }
+
+                        // Top-left retro HUD badge (tap to open camera shelf)
                         Surface(
-                            color = Color.Black.copy(alpha = 0.58f),
+                            color = Color.Black.copy(alpha = 0.45f),
                             shape = RoundedCornerShape(6.dp),
                             modifier = Modifier
                                 .align(Alignment.TopStart)
-                                .padding(10.dp)
+                                .padding(start = 48.dp, top = 8.dp)
                                 .clickable { showCameraShelf = true },
                         ) {
                             val badgeTitle = state.selectedLut?.let { "LUT: ${it.name}" }
-                                ?: "${state.selectedProfile.name.uppercase()} • ${state.selectedProfile.era}"
+                                ?: "${state.selectedProfile.name.uppercase()} • 12M"
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                             ) {
                                 CameraBodyIcon(
                                     profile = state.selectedProfile,
-                                    size = 18.dp,
+                                    size = 16.dp,
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
                                     text = badgeTitle,
-                                    color = state.selectedProfile.badgeColor,
+                                    color = Color.White,
                                     fontSize = 11.sp,
                                     fontFamily = FontFamily.Monospace,
                                     fontWeight = FontWeight.Bold,
@@ -711,21 +701,37 @@ fun CameraScreen(
                             }
                         }
 
-                        // Top-right EV / Zoom HUD
-                        Surface(
-                            color = Color.Black.copy(alpha = 0.52f),
-                            shape = RoundedCornerShape(6.dp),
+                        // Top-right Battery + Shot counter + Zoom HUD (matching ui.png)
+                        Column(
+                            horizontalAlignment = Alignment.End,
                             modifier = Modifier
                                 .align(Alignment.TopEnd)
-                                .padding(10.dp),
+                                .padding(8.dp),
                         ) {
-                            Text(
-                                text = "${"%.1f".format(state.zoomRatio)}x  EV ${"%.1f".format(state.exposureOffset)}",
-                                color = Color(0xFFE4E4E7),
-                                fontSize = 10.sp,
-                                fontFamily = FontFamily.Monospace,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                            )
+                            Surface(
+                                color = Color.Black.copy(alpha = 0.45f),
+                                shape = RoundedCornerShape(6.dp),
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.BatteryFull,
+                                        contentDescription = "Battery",
+                                        tint = Color.White,
+                                        modifier = Modifier.size(14.dp),
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text(
+                                        text = "${(398 - state.filmRoll.size).coerceAtLeast(1)}  ${"%.1f".format(state.zoomRatio)}x",
+                                        color = Color.White,
+                                        fontSize = 10.sp,
+                                        fontFamily = FontFamily.Monospace,
+                                        fontWeight = FontWeight.Bold,
+                                    )
+                                }
+                            }
                         }
                     }
 
@@ -772,30 +778,52 @@ fun CameraScreen(
                         }
                     }
 
-                    // Bottom-right LCD date stamp preview
-                    if (state.filterSettings.dateStampStyle != DateStampStyle.OFF) {
-                        val dateText = remember(state.filterSettings.dateStampStyle) {
-                            SimpleDateFormat(
-                                state.filterSettings.dateStampStyle.pattern,
-                                Locale.US,
-                            ).format(Date()).uppercase(Locale.US)
+                    // Bottom-right ISO AUTO pill + LCD date stamp preview
+                    Column(
+                        horizontalAlignment = Alignment.End,
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(10.dp),
+                    ) {
+                        if (!state.minimalMode) {
+                            Surface(
+                                color = Color.Black.copy(alpha = 0.45f),
+                                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.7f)),
+                                shape = RoundedCornerShape(4.dp),
+                            ) {
+                                Text(
+                                    text = if (state.exposureOffset == 0f) "ISO\nAUTO" else "EV\n${"%+.1f".format(state.exposureOffset)}",
+                                    color = Color.White,
+                                    fontSize = 8.sp,
+                                    lineHeight = 9.sp,
+                                    fontFamily = FontFamily.Monospace,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
+                                )
+                            }
                         }
-                        val stampColor = when (state.filterSettings.dateStampStyle) {
-                            DateStampStyle.CLASSIC_LCD -> Color(0xFFFF7624)
-                            DateStampStyle.DIGICAM_DOT -> Color(0xFFF5F5F5)
-                            DateStampStyle.FILM_TEXT -> Color(0xFFFFB248)
-                            DateStampStyle.OFF -> Color.Transparent
+                        if (state.filterSettings.dateStampStyle != DateStampStyle.OFF) {
+                            val dateText = remember(state.filterSettings.dateStampStyle) {
+                                SimpleDateFormat(
+                                    state.filterSettings.dateStampStyle.pattern,
+                                    Locale.US,
+                                ).format(Date()).uppercase(Locale.US)
+                            }
+                            val stampColor = when (state.filterSettings.dateStampStyle) {
+                                DateStampStyle.CLASSIC_LCD -> Color(0xFFFF7624)
+                                DateStampStyle.DIGICAM_DOT -> Color(0xFFF5F5F5)
+                                DateStampStyle.FILM_TEXT -> Color(0xFFFFB248)
+                                DateStampStyle.OFF -> Color.Transparent
+                            }
+                            Spacer(modifier = Modifier.height(3.dp))
+                            Text(
+                                text = dateText,
+                                color = stampColor,
+                                fontSize = 13.sp,
+                                fontFamily = liveFrameFont,
+                                fontWeight = FontWeight.Bold,
+                            )
                         }
-                        Text(
-                            text = dateText,
-                            color = stampColor,
-                            fontSize = 13.sp,
-                            fontFamily = liveFrameFont,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier
-                                .align(Alignment.BottomEnd)
-                                .padding(12.dp),
-                        )
                     }
 
                     if (state.countdownSeconds > 0) {
@@ -881,6 +909,65 @@ fun CameraScreen(
                             )
                         }
                     }
+
+                    // Retro LCD Camera Description Toast when tapping a camera icon in the strip
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = inspectedProfile != null && !showControlsDrawer,
+                        enter = fadeIn(tween(150)),
+                        exit = fadeOut(tween(250)),
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .padding(horizontal = 10.dp, vertical = 10.dp),
+                    ) {
+                        inspectedProfile?.let { info ->
+                            Surface(
+                                color = Color(0xE6181816),
+                                shape = RoundedCornerShape(12.dp),
+                                border = BorderStroke(1.dp, Color(0xFFF4C14E).copy(alpha = 0.55f)),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { inspectedProfile = null },
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    CameraBodyIcon(
+                                        profile = info,
+                                        size = 30.dp,
+                                    )
+                                    Spacer(modifier = Modifier.width(10.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        ) {
+                                            Text(
+                                                text = info.name,
+                                                color = Color(0xFFF4C14E),
+                                                fontSize = 12.sp,
+                                                fontFamily = liveFrameFont,
+                                                fontWeight = FontWeight.Bold,
+                                            )
+                                            Text(
+                                                text = "${info.era} • ${info.category.label.uppercase()}",
+                                                color = Color(0xFFB4E85C),
+                                                fontSize = 9.sp,
+                                                fontFamily = liveFrameFont,
+                                            )
+                                        }
+                                        Spacer(modifier = Modifier.height(2.dp))
+                                        Text(
+                                            text = info.subtitle,
+                                            color = Color(0xFFEAE7E1),
+                                            fontSize = 11.sp,
+                                            lineHeight = 14.sp,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             } else {
                 PermissionCard(
@@ -888,91 +975,154 @@ fun CameraScreen(
                     onOpenGalleryPicker = onOpenGalleryPicker,
                 )
             }
-        }
-
-        // Leatherette lower camera deck
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp))
-                .background(Color(0xFF131317))
-                .border(
-                    width = 1.dp,
-                    brush = Brush.verticalGradient(
-                        colors = listOf(Color(0xFF3F414B), Color(0xFF131317)),
-                    ),
-                    shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
-                ),
-        ) {
-            // Subtle leatherette pebble grain texture
-            Canvas(modifier = Modifier.matchParentSize()) {
-                val step = 14f
-                var y = 6f
-                var row = 0
-                while (y < size.height) {
-                    var x = if (row % 2 == 0) 6f else 13f
-                    while (x < size.width) {
-                        drawCircle(
-                            color = Color(0xFF1D1E24),
-                            radius = 1.8f,
-                            center = Offset(x, y),
-                        )
-                        x += step
-                    }
-                    y += step
-                    row++
                 }
+                Text(
+                    text = "A A G A M",
+                    color = Color(0xFFB8C4DC),
+                    fontSize = 11.sp,
+                    fontFamily = FontFamily.Serif,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 3.sp,
+                    modifier = Modifier.padding(top = 4.dp, bottom = 1.dp),
+                )
             }
 
+            // Brushed-navy lower control deck (Cyber-shot hardware controls)
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(
+                                Color.Black.copy(alpha = 0.16f),
+                                Color.Black.copy(alpha = 0.34f),
+                            ),
+                        ),
+                    ),
+            ) {
+
             Column(modifier = Modifier.fillMaxWidth()) {
-                // Camera profile selector strip + Camera Shelf trigger
-                Row(
+                // Segregated camera profile selector deck (Category pills + Filtered lens carousel + Full Shelf trigger)
+                val stripProfiles = remember(selectedStripCategory) {
+                    CameraProfiles.all.filter { it.category == selectedStripCategory }
+                }
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                        .background(Color(0xB30A1122))
+                        .border(0.6.dp, Color(0xFF4C6CAD).copy(alpha = 0.45f))
+                        .padding(top = 5.dp, bottom = 4.dp),
                 ) {
-                    IconButton(
-                        onClick = { showCameraShelf = true },
-                        modifier = Modifier.padding(start = 8.dp),
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.CameraAlt,
-                            contentDescription = "All cameras",
-                            tint = state.selectedProfile.badgeColor,
-                        )
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            listOf(
+                                CameraCategory.DIGICAM,
+                                CameraCategory.FILM,
+                                CameraCategory.SPECIAL,
+                            ).forEach { category ->
+                                val active = selectedStripCategory == category
+                                Surface(
+                                    color = if (active) Color(0xFF646960) else Color(0xFF141B2E),
+                                    shape = RoundedCornerShape(10.dp),
+                                    border = BorderStroke(
+                                        0.8.dp,
+                                        if (active) Color(0xFF8C9286) else Color(0xFF334770),
+                                    ),
+                                    modifier = Modifier.clickable {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        selectedStripCategory = category
+                                    },
+                                ) {
+                                    Text(
+                                        text = category.label,
+                                        color = if (active) Color(0xFF141713) else Color(0xFFB8C4DC),
+                                        fontSize = 10.sp,
+                                        fontFamily = liveFrameFont,
+                                        fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
+                                    )
+                                }
+                            }
+                        }
+
+                        Surface(
+                            color = Color(0xFF1D1E22),
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(0.8.dp, Color(0xFFF4C14E).copy(alpha = 0.65f)),
+                            modifier = Modifier.clickable {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                showCameraShelf = true
+                            },
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.CameraAlt,
+                                    contentDescription = "All lenses & effects",
+                                    tint = Color(0xFFF4C14E),
+                                    modifier = Modifier.size(12.dp),
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(
+                                    text = "LENS",
+                                    color = Color(0xFFF4C14E),
+                                    fontSize = 9.sp,
+                                    fontFamily = liveFrameFont,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                            }
+                        }
                     }
 
+                    Spacer(modifier = Modifier.height(5.dp))
+
                     LazyRow(
-                        contentPadding = PaddingValues(end = 16.dp, top = 4.dp, bottom = 4.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.fillMaxWidth(),
                     ) {
-                        items(CameraProfiles.all, key = { it.id }) { profile ->
-                            val selected = profile.id == state.selectedProfile.id
+                        items(stripProfiles, key = { it.id }) { profile ->
+                            val selected = profile.id == state.selectedProfile.id && state.selectedLut == null
                             Surface(
                                 shape = RoundedCornerShape(10.dp),
-                                color = if (selected) Color(0xFF282932) else Color(0xFF191A20),
+                                color = if (selected) Color(0xFF282722) else Color(0xFF161A26),
                                 border = BorderStroke(
                                     1.dp,
-                                    if (selected) profile.badgeColor else Color(0xFF2E303A),
+                                    if (selected) Color(0xFFF4C14E) else Color(0xFF2D3852),
                                 ),
-                                modifier = Modifier.clickable { viewModel.selectProfile(profile) },
+                                modifier = Modifier.clickable {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    viewModel.selectProfile(profile)
+                                    inspectedProfile = profile
+                                    inspectNonce++
+                                },
                             ) {
                                 Row(
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     CameraBodyIcon(
                                         profile = profile,
-                                        size = 18.dp,
+                                        size = 22.dp,
                                     )
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Text(
                                         text = profile.name,
-                                        color = if (selected) Color.White else Color(0xFFA1A1AA),
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.SemiBold,
+                                        color = if (selected) Color(0xFFF4C14E) else Color(0xFFD4D8E2),
+                                        fontSize = 11.sp,
+                                        fontFamily = liveFrameFont,
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                                     )
                                 }
                             }
@@ -980,187 +1130,476 @@ fun CameraScreen(
                     }
                 }
 
-                // Metallic shutter deck
+                // Cyber-shot tactile brushed-silver hardware control row
+                val triggerShutter: () -> Unit = {
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    if (state.captureMode == CaptureMode.VIDEO || state.captureMode == CaptureMode.LIVE) {
+                        val rec = activeRecording
+                        if (rec != null) {
+                            rec.stop()
+                            activeRecording = null
+                        } else {
+                            if (state.captureMode == CaptureMode.LIVE) {
+                                liveFrame?.asAndroidBitmap()?.let { frameBmp ->
+                                    val stillCopy = frameBmp.copy(Bitmap.Config.ARGB_8888, false)
+                                    viewModel.handleCapturedBitmap(stillCopy) {}
+                                }
+                            }
+                            videoCapture?.let { vCapture ->
+                                val ts = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+                                val prefix = if (state.captureMode == CaptureMode.LIVE) "AAGAM_LIVE" else "AAGAM_VHS"
+                                val values = ContentValues().apply {
+                                    put(MediaStore.Video.Media.DISPLAY_NAME, "${prefix}_$ts.mp4")
+                                    put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
+                                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                                        put(
+                                            MediaStore.Video.Media.RELATIVE_PATH,
+                                            "${Environment.DIRECTORY_MOVIES}/AagamCam",
+                                        )
+                                    }
+                                }
+                                val outputOpts = MediaStoreOutputOptions.Builder(
+                                    context.contentResolver,
+                                    MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
+                                ).setContentValues(values).build()
+
+                                val hasAudio = ContextCompat.checkSelfPermission(
+                                    context,
+                                    Manifest.permission.RECORD_AUDIO,
+                                ) == PackageManager.PERMISSION_GRANTED
+
+                                val pending = vCapture.output
+                                    .prepareRecording(context, outputOpts)
+                                    .apply {
+                                        if (hasAudio) withAudioEnabled()
+                                    }
+
+                                val isLiveMode = state.captureMode == CaptureMode.LIVE
+                                val mainExec = ContextCompat.getMainExecutor(context)
+                                activeRecording = pending.start(mainExec) { event ->
+                                    when (event) {
+                                        is VideoRecordEvent.Start -> {
+                                            soundPlayer.playRecordStart(state.soundEnabled)
+                                            viewModel.onRecordingStarted()
+                                            if (isLiveMode) {
+                                                previewView.postDelayed({
+                                                    activeRecording?.stop()
+                                                }, 2000L)
+                                            }
+                                        }
+                                        is VideoRecordEvent.Finalize -> {
+                                            activeRecording = null
+                                            soundPlayer.playRecordStop(state.soundEnabled)
+                                            viewModel.onRecordingFinished(
+                                                saved = !event.hasError(),
+                                                message = when {
+                                                    event.hasError() -> "Recording error (${event.error})"
+                                                    isLiveMode -> "Live Photo + 2s clip saved"
+                                                    else -> null
+                                                },
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    } else {
+                        imageCapture?.let { capture ->
+                            fun snapOne() {
+                                soundPlayer.playShutter(state.soundEnabled)
+                                capture.takePicture(
+                                    ContextCompat.getMainExecutor(context),
+                                    object : ImageCapture.OnImageCapturedCallback() {
+                                        override fun onCaptureSuccess(image: ImageProxy) {
+                                            val bmp = imageProxyToBitmap(
+                                                image = image,
+                                                mirror = state.lensFacing == CameraSelector.LENS_FACING_FRONT,
+                                            )
+                                            image.close()
+                                            viewModel.handleCapturedBitmap(bmp) { snapOne() }
+                                        }
+
+                                        override fun onError(exception: ImageCaptureException) {
+                                            viewModel.onCaptureFailed(
+                                                "Capture failed: ${exception.localizedMessage}",
+                                            )
+                                        }
+                                    },
+                                )
+                            }
+                            viewModel.triggerCapture { snapOne() }
+                        }
+                    }
+                }
+
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 24.dp, vertical = 12.dp),
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Surface(
-                        shape = CircleShape,
-                        color = Color(0xFF202128),
-                        border = BorderStroke(1.5.dp, Color(0xFF474A57)),
-                        modifier = Modifier
-                            .size(48.dp)
-                            .clickable { onOpenFilmRoll() },
+                    // Left cluster: W | T Zoom Rocker + Playback + MENU buttons
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        horizontalAlignment = Alignment.Start,
                     ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.Rounded.PhotoLibrary,
-                                contentDescription = "Film roll",
-                                tint = Color(0xFFE4E4E7),
+                        // W | T brushed-silver zoom rocker pill
+                        Row(
+                            modifier = Modifier
+                                .width(114.dp)
+                                .height(36.dp)
+                                .clip(RoundedCornerShape(18.dp))
+                                .background(
+                                    Brush.verticalGradient(
+                                        colors = listOf(
+                                            Color(0xFFE5E7EE),
+                                            Color(0xFFB4BAC8),
+                                            Color(0xFF939AA9),
+                                        ),
+                                    ),
+                                )
+                                .border(1.5.dp, Color(0xFF1B2336), RoundedCornerShape(18.dp)),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxSize()
+                                    .clickable {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        viewModel.setZoomRatio(state.zoomRatio - 0.5f)
+                                    },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = "W",
+                                    color = Color(0xFF1F2430),
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    fontFamily = FontFamily.SansSerif,
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .width(1.dp)
+                                    .height(18.dp)
+                                    .background(Color(0xFF6B7280).copy(alpha = 0.45f)),
                             )
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxSize()
+                                    .clickable {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        viewModel.setZoomRatio(state.zoomRatio + 0.5f)
+                                    },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = "T",
+                                    color = Color(0xFF1F2430),
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    fontFamily = FontFamily.SansSerif,
+                                )
+                            }
+                        }
+
+                        // Playback [▷] + MENU brushed-silver pills
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            SilverMetallicPill(
+                                onClick = onOpenFilmRoll,
+                                modifier = Modifier.size(width = 48.dp, height = 34.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.PlayArrow,
+                                    contentDescription = "Film roll",
+                                    tint = Color(0xFF1F2430),
+                                    modifier = Modifier.size(19.dp),
+                                )
+                            }
+                            SilverMetallicPill(
+                                onClick = { showCameraShelf = true },
+                                modifier = Modifier.size(width = 58.dp, height = 34.dp),
+                            ) {
+                                Text(
+                                    text = "MENU",
+                                    color = Color(0xFF1F2430),
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    fontFamily = FontFamily.SansSerif,
+                                )
+                            }
                         }
                     }
 
-                    // Two-stage brushed metallic shutter / REC button
-                    Box(
-                        modifier = Modifier
-                            .size(76.dp)
-                            .clip(CircleShape)
-                            .background(
-                                Brush.radialGradient(
-                                    colors = listOf(Color(0xFF525563), Color(0xFF272830)),
-                                ),
-                            )
-                            .border(2.5.dp, Color(0xFFD4D4DC), CircleShape)
-                            .clickable(enabled = hasCameraPermission && !state.isCapturing) {
-                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                if (state.captureMode == CaptureMode.VIDEO || state.captureMode == CaptureMode.LIVE) {
-                                    val rec = activeRecording
-                                    if (rec != null) {
-                                        rec.stop()
-                                        activeRecording = null
-                                        return@clickable
-                                    }
-                                    if (state.captureMode == CaptureMode.LIVE) {
-                                        liveFrame?.asAndroidBitmap()?.let { frameBmp ->
-                                            val stillCopy = frameBmp.copy(Bitmap.Config.ARGB_8888, false)
-                                            viewModel.handleCapturedBitmap(stillCopy) {}
-                                        }
-                                    }
-                                    val vCapture = videoCapture ?: return@clickable
-                                    val ts = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
-                                    val prefix = if (state.captureMode == CaptureMode.LIVE) "AAGAM_LIVE" else "AAGAM_VHS"
-                                    val values = ContentValues().apply {
-                                        put(MediaStore.Video.Media.DISPLAY_NAME, "${prefix}_$ts.mp4")
-                                        put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
-                                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                                            put(
-                                                MediaStore.Video.Media.RELATIVE_PATH,
-                                                "${Environment.DIRECTORY_MOVIES}/AagamCam",
-                                            )
-                                        }
-                                    }
-                                    val outputOpts = MediaStoreOutputOptions.Builder(
-                                        context.contentResolver,
-                                        MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
-                                    ).setContentValues(values).build()
+                    // Center: Circular Brushed-Silver D-Pad Wheel (DISP / Flash / Timer / Grid / OK Shutter)
+                    CyberShotDPad(
+                        isVideoMode = state.captureMode == CaptureMode.VIDEO,
+                        isRecording = state.isRecording,
+                        isCapturing = state.isCapturing,
+                        enabled = hasCameraPermission && !state.isCapturing,
+                        onTop = viewModel::toggleMinimalMode,
+                        onLeft = viewModel::cycleFlashMode,
+                        onRight = viewModel::cycleTimer,
+                        onBottom = viewModel::toggleGrid,
+                        onCenter = triggerShutter,
+                    )
 
-                                    val hasAudio = ContextCompat.checkSelfPermission(
-                                        context,
-                                        Manifest.permission.RECORD_AUDIO,
-                                    ) == PackageManager.PERMISSION_GRANTED
-
-                                    val pending = vCapture.output
-                                        .prepareRecording(context, outputOpts)
-                                        .apply {
-                                            if (hasAudio) withAudioEnabled()
-                                        }
-
-                                    val isLiveMode = state.captureMode == CaptureMode.LIVE
-                                    val mainExec = ContextCompat.getMainExecutor(context)
-                                    activeRecording = pending.start(mainExec) { event ->
-                                        when (event) {
-                                            is VideoRecordEvent.Start -> {
-                                                soundPlayer.playRecordStart(state.soundEnabled)
-                                                viewModel.onRecordingStarted()
-                                                if (isLiveMode) {
-                                                    previewView.postDelayed({
-                                                        activeRecording?.stop()
-                                                    }, 2000L)
-                                                }
-                                            }
-                                            is VideoRecordEvent.Finalize -> {
-                                                activeRecording = null
-                                                soundPlayer.playRecordStop(state.soundEnabled)
-                                                viewModel.onRecordingFinished(
-                                                    saved = !event.hasError(),
-                                                    message = when {
-                                                        event.hasError() -> "Recording error (${event.error})"
-                                                        isLiveMode -> "Live Photo + 2s clip saved"
-                                                        else -> null
-                                                    },
-                                                )
-                                            }
-                                        }
-                                    }
-                                } else {
-                                    val capture = imageCapture ?: return@clickable
-                                    fun snapOne() {
-                                        soundPlayer.playShutter(state.soundEnabled)
-                                        capture.takePicture(
-                                            ContextCompat.getMainExecutor(context),
-                                            object : ImageCapture.OnImageCapturedCallback() {
-                                                override fun onCaptureSuccess(image: ImageProxy) {
-                                                    val bmp = imageProxyToBitmap(
-                                                        image = image,
-                                                        mirror = state.lensFacing == CameraSelector.LENS_FACING_FRONT,
-                                                    )
-                                                    image.close()
-                                                    viewModel.handleCapturedBitmap(bmp) { snapOne() }
-                                                }
-
-                                                override fun onError(exception: ImageCaptureException) {
-                                                    viewModel.onCaptureFailed(
-                                                        "Capture failed: ${exception.localizedMessage}",
-                                                    )
-                                                }
-                                            },
-                                        )
-                                    }
-                                    viewModel.triggerCapture { snapOne() }
-                                }
-                            },
-                        contentAlignment = Alignment.Center,
+                    // Right: Flip Camera + Film Roll Thumbnail
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        horizontalAlignment = Alignment.End,
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(if (state.isRecording) 28.dp else 56.dp)
-                                .clip(if (state.isRecording) RoundedCornerShape(6.dp) else CircleShape)
-                                .background(
-                                    Brush.verticalGradient(
-                                        colors = when {
-                                            state.captureMode == CaptureMode.VIDEO -> listOf(
-                                                Color(0xFFEF4444),
-                                                Color(0xFFB91C1C),
-                                            )
-                                            state.isCapturing -> listOf(
-                                                Color(0xFFFBBF24),
-                                                Color(0xFFD97706),
-                                            )
-                                            else -> listOf(
-                                                Color(0xFFF4F4F5),
-                                                Color(0xFFA1A1AA),
-                                            )
-                                        },
-                                    ),
-                                )
-                                .border(
-                                    1.dp,
-                                    Color(0xFF18181B),
-                                    if (state.isRecording) RoundedCornerShape(6.dp) else CircleShape,
-                                ),
-                        )
-                    }
-
-                    Surface(
-                        shape = CircleShape,
-                        color = Color(0xFF202128),
-                        border = BorderStroke(1.5.dp, Color(0xFF474A57)),
-                        modifier = Modifier
-                            .size(48.dp)
-                            .clickable { viewModel.toggleCameraLens() },
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
+                        SilverMetallicPill(
+                            onClick = { viewModel.toggleCameraLens() },
+                            modifier = Modifier.size(44.dp),
+                            shape = CircleShape,
+                        ) {
                             Icon(
                                 imageVector = Icons.Rounded.Cameraswitch,
                                 contentDescription = "Switch camera",
-                                tint = Color(0xFFE4E4E7),
+                                tint = Color(0xFF1F2430),
+                                modifier = Modifier.size(20.dp),
                             )
                         }
+                        SilverMetallicPill(
+                            onClick = { showControlsDrawer = !showControlsDrawer },
+                            modifier = Modifier.size(44.dp),
+                            shape = CircleShape,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Tune,
+                                contentDescription = "Controls",
+                                tint = Color(0xFF1F2430),
+                                modifier = Modifier.size(19.dp),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+}
+
+@Composable
+private fun LcdOsdButton(
+    selected: Boolean,
+    onClick: () -> Unit,
+    content: @Composable androidx.compose.foundation.layout.BoxScope.() -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .size(30.dp)
+            .clip(RoundedCornerShape(6.dp))
+            .background(if (selected) Color(0xFF1D3557).copy(alpha = 0.78f) else Color(0xFF121622).copy(alpha = 0.72f))
+            .border(
+                width = if (selected) 1.4.dp else 0.8.dp,
+                color = if (selected) Color(0xFF60A5FA) else Color.White.copy(alpha = 0.25f),
+                shape = RoundedCornerShape(6.dp),
+            )
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+        content = content,
+    )
+}
+
+@Composable
+private fun SilverMetallicPill(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    shape: androidx.compose.ui.graphics.Shape = RoundedCornerShape(17.dp),
+    content: @Composable androidx.compose.foundation.layout.BoxScope.() -> Unit,
+) {
+    // 3D recessed dark well around brushed-silver button
+    Box(
+        modifier = modifier
+            .clip(shape)
+            .background(Color(0xFF0A1122))
+            .padding(2.dp)
+            .clip(shape)
+            .background(
+                Brush.verticalGradient(
+                    colors = listOf(
+                        Color(0xFFF3F5FA),
+                        Color(0xFFCFD5E2),
+                        Color(0xFF9BA3B4),
+                        Color(0xFF7B8396),
+                    ),
+                ),
+            )
+            .border(
+                width = 1.dp,
+                brush = Brush.verticalGradient(
+                    colors = listOf(Color.White.copy(alpha = 0.85f), Color(0xFF4A5368)),
+                ),
+                shape = shape,
+            )
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+        content = content,
+    )
+}
+
+@Composable
+private fun CyberShotDPad(
+    isVideoMode: Boolean,
+    isRecording: Boolean,
+    isCapturing: Boolean,
+    enabled: Boolean,
+    onTop: () -> Unit,
+    onLeft: () -> Unit,
+    onRight: () -> Unit,
+    onBottom: () -> Unit,
+    onCenter: () -> Unit,
+) {
+    // Deep recessed outer well
+    Box(
+        modifier = Modifier
+            .size(126.dp)
+            .clip(CircleShape)
+            .background(Color(0xFF091020))
+            .border(1.dp, Color(0xFF4F72BA).copy(alpha = 0.4f), CircleShape)
+            .padding(3.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        // Outer brushed-silver wheel with concentric lathe rings
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .clip(CircleShape)
+                .background(
+                    Brush.sweepGradient(
+                        colors = listOf(
+                            Color(0xFFDCE0EA),
+                            Color(0xFF9AA2B3),
+                            Color(0xFFF2F4F9),
+                            Color(0xFF8C94A6),
+                            Color(0xFFDCE0EA),
+                        ),
+                    ),
+                )
+                .border(
+                    width = 1.2.dp,
+                    brush = Brush.verticalGradient(
+                        colors = listOf(Color.White.copy(alpha = 0.8f), Color(0xFF485166)),
+                    ),
+                    shape = CircleShape,
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            // Concentric machined lathe rings
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val c = center
+                for (frac in listOf(0.46f, 0.42f, 0.37f, 0.32f)) {
+                    drawCircle(
+                        color = Color(0xFF525A6E).copy(alpha = 0.16f),
+                        radius = size.minDimension * frac,
+                        center = c,
+                        style = Stroke(width = 1f),
+                    )
+                }
+            }
+
+            // Top: DISP
+            Text(
+                text = "DISP",
+                color = Color(0xFF1A202E),
+                fontSize = 9.sp,
+                fontWeight = FontWeight.Bold,
+                fontFamily = FontFamily.SansSerif,
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = 8.dp)
+                    .clickable(onClick = onTop),
+            )
+            // Left: Flash
+            Icon(
+                imageVector = Icons.Rounded.FlashOn,
+                contentDescription = "Flash",
+                tint = Color(0xFF1A202E),
+                modifier = Modifier
+                    .align(Alignment.CenterStart)
+                    .padding(start = 8.dp)
+                    .size(16.dp)
+                    .clickable(onClick = onLeft),
+            )
+            // Right: Timer
+            Icon(
+                imageVector = Icons.Rounded.Timer,
+                contentDescription = "Timer",
+                tint = Color(0xFF1A202E),
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .padding(end = 8.dp)
+                    .size(16.dp)
+                    .clickable(onClick = onRight),
+            )
+            // Bottom: Grid
+            Icon(
+                imageVector = Icons.Rounded.GridOn,
+                contentDescription = "Grid",
+                tint = Color(0xFF1A202E),
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 8.dp)
+                    .size(15.dp)
+                    .clickable(onClick = onBottom),
+            )
+
+            // Sunken inner ring groove + convex OK / Shutter button
+            Box(
+                modifier = Modifier
+                    .size(62.dp)
+                    .clip(CircleShape)
+                    .background(Color(0xFF2B3242))
+                    .padding(3.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clip(CircleShape)
+                        .background(
+                            Brush.verticalGradient(
+                                colors = when {
+                                    isRecording -> listOf(Color(0xFFEF4444), Color(0xFFB91C1C))
+                                    isCapturing -> listOf(Color(0xFFFBBF24), Color(0xFFD97706))
+                                    isVideoMode -> listOf(Color(0xFFF87171), Color(0xFFDC2626))
+                                    else -> listOf(Color(0xFFF6F7FB), Color(0xFFC8CFDD), Color(0xFF9AA2B3))
+                                },
+                            ),
+                        )
+                        .border(
+                            width = 1.dp,
+                            brush = Brush.verticalGradient(
+                                colors = listOf(Color.White.copy(alpha = 0.85f), Color(0xFF4E576C)),
+                            ),
+                            shape = CircleShape,
+                        )
+                        .clickable(enabled = enabled, onClick = onCenter),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (isRecording) {
+                        Box(
+                            modifier = Modifier
+                                .size(16.dp)
+                                .clip(RoundedCornerShape(3.dp))
+                                .background(Color.White),
+                        )
+                    } else {
+                        Text(
+                            text = if (isVideoMode) "REC" else "OK",
+                            color = if (isVideoMode) Color.White else Color(0xFF1A202E),
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            fontFamily = FontFamily.SansSerif,
+                        )
                     }
                 }
             }
@@ -1183,131 +1622,98 @@ private fun TopCameraBar(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 10.dp, vertical = 6.dp),
+            .padding(horizontal = 16.dp, vertical = 6.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.clickable { onToggleMinimal() },
+        ) {
             Box(
                 modifier = Modifier
                     .size(7.dp)
                     .clip(CircleShape)
-                    .background(if (state.isCapturing) Color(0xFFEF4444) else Color(0xFF22C55E)),
+                    .background(if (state.isCapturing) Color(0xFFEF4444) else Color(0xFF4ADE80)),
             )
-            Spacer(modifier = Modifier.width(6.dp))
-            Surface(
-                color = if (state.minimalMode) Color(0xFF23232D) else Color.Transparent,
-                shape = RoundedCornerShape(6.dp),
-                modifier = Modifier.clickable { onToggleMinimal() },
-            ) {
-                Text(
-                    text = if (state.minimalMode) "MIN" else "AAGAM",
-                    color = if (state.minimalMode) Color(0xFF38BDF8) else Color(0xFFF4F4F5),
-                    fontSize = 13.sp,
-                    fontFamily = FontFamily.Monospace,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 1.2.sp,
-                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
-                )
-            }
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = if (state.minimalMode) "AagamCam • MIN" else "AagamCam",
+                color = if (state.minimalMode) Color(0xFF7DD3FC) else Color(0xFFE8EEF8),
+                fontSize = 15.sp,
+                fontFamily = FontFamily.SansSerif,
+                fontWeight = FontWeight.SemiBold,
+                letterSpacing = 0.6.sp,
+            )
         }
 
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onCycleFlash) {
-                Icon(
-                    imageVector = when (state.flashMode) {
-                        FlashModeOption.OFF -> Icons.Rounded.FlashOff
-                        FlashModeOption.AUTO -> Icons.Rounded.FlashAuto
-                        FlashModeOption.ON -> Icons.Rounded.FlashOn
-                    },
-                    contentDescription = "Flash",
-                    tint = if (state.flashMode == FlashModeOption.OFF) Color(0xFFA1A1AA) else Color(0xFFFACC15),
-                )
-            }
-
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
             Surface(
-                color = Color(0xFF1A1A20),
+                color = Color(0xAA0C152B),
+                border = BorderStroke(0.8.dp, Color(0xFF5679BD).copy(alpha = 0.5f)),
                 shape = RoundedCornerShape(6.dp),
                 modifier = Modifier.clickable { onCycleAspect() },
             ) {
                 Text(
                     text = state.aspectRatio.label,
-                    color = Color.White,
+                    color = Color(0xFFE8EEF8),
                     fontSize = 11.sp,
                     fontFamily = FontFamily.Monospace,
-                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp),
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                 )
             }
 
-            Spacer(modifier = Modifier.width(6.dp))
-
             Surface(
-                color = if (state.boothMode == BoothMode.SINGLE) Color(0xFF1A1A20) else Color(0xFF272734),
-                border = if (state.boothMode == BoothMode.SINGLE) null else BorderStroke(1.dp, Color(0xFFFACC15)),
+                color = if (state.boothMode == BoothMode.SINGLE) Color(0xAA0C152B) else Color(0xCC272734),
+                border = BorderStroke(
+                    0.8.dp,
+                    if (state.boothMode == BoothMode.SINGLE) Color(0xFF5679BD).copy(alpha = 0.5f) else Color(0xFFFACC15),
+                ),
                 shape = RoundedCornerShape(6.dp),
                 modifier = Modifier.clickable { onCycleBooth() },
             ) {
                 Text(
                     text = state.boothMode.label,
-                    color = if (state.boothMode == BoothMode.SINGLE) Color(0xFFA1A1AA) else Color(0xFFFACC15),
+                    color = if (state.boothMode == BoothMode.SINGLE) Color(0xFFB8C4DC) else Color(0xFFFACC15),
                     fontSize = 11.sp,
                     fontFamily = FontFamily.Monospace,
                     fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp),
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                 )
             }
 
-            Spacer(modifier = Modifier.width(6.dp))
-
             Surface(
                 color = when (state.captureMode) {
-                    CaptureMode.PHOTO -> Color(0xFF1A1A20)
-                    CaptureMode.VIDEO -> Color(0xFF3F1D1D)
-                    CaptureMode.LIVE -> Color(0xFF3A3214)
+                    CaptureMode.PHOTO -> Color(0xAA0C152B)
+                    CaptureMode.VIDEO -> Color(0xCC451215)
+                    CaptureMode.LIVE -> Color(0xCC3B3010)
                 },
-                border = when (state.captureMode) {
-                    CaptureMode.PHOTO -> null
-                    CaptureMode.VIDEO -> BorderStroke(1.dp, Color(0xFFEF4444))
-                    CaptureMode.LIVE -> BorderStroke(1.dp, Color(0xFFFACC15))
-                },
+                border = BorderStroke(
+                    0.8.dp,
+                    when (state.captureMode) {
+                        CaptureMode.PHOTO -> Color(0xFF5679BD).copy(alpha = 0.5f)
+                        CaptureMode.VIDEO -> Color(0xFFEF4444)
+                        CaptureMode.LIVE -> Color(0xFFFACC15)
+                    },
+                ),
                 shape = RoundedCornerShape(6.dp),
                 modifier = Modifier.clickable { onToggleVideoMode() },
             ) {
                 Text(
                     text = state.captureMode.label,
                     color = when (state.captureMode) {
-                        CaptureMode.PHOTO -> Color(0xFFA1A1AA)
-                        CaptureMode.VIDEO -> Color(0xFFEF4444)
-                        CaptureMode.LIVE -> Color(0xFFFACC15)
+                        CaptureMode.PHOTO -> Color(0xFFE8EEF8)
+                        CaptureMode.VIDEO -> Color(0xFFFCA5A5)
+                        CaptureMode.LIVE -> Color(0xFFFDE047)
                     },
                     fontSize = 11.sp,
                     fontFamily = FontFamily.Monospace,
                     fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp),
-                )
-            }
-
-            IconButton(onClick = onCycleTimer) {
-                Icon(
-                    imageVector = Icons.Rounded.Timer,
-                    contentDescription = "Timer",
-                    tint = if (state.timerOption.seconds > 0) Color(0xFF38BDF8) else Color(0xFFA1A1AA),
-                )
-            }
-
-            IconButton(onClick = onToggleGrid) {
-                Icon(
-                    imageVector = if (state.showGrid) Icons.Rounded.GridOn else Icons.Rounded.GridOff,
-                    contentDescription = "Grid",
-                    tint = if (state.showGrid) Color(0xFF38BDF8) else Color(0xFFA1A1AA),
-                )
-            }
-
-            IconButton(onClick = onToggleTune) {
-                Icon(
-                    imageVector = Icons.Rounded.Tune,
-                    contentDescription = "Camera controls",
-                    tint = Color.White,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                 )
             }
         }

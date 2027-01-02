@@ -35,6 +35,53 @@ fun CameraBodyIcon(
         "a620" -> R.drawable.cam_a620
         "a2300" -> R.drawable.cam_a2300
         "a40" -> R.drawable.cam_a40
+        "ixy_200" -> R.drawable.cam_ixy_200
+        "m532" -> R.drawable.cam_m532
+        "sl400" -> R.drawable.cam_sl400
+        "u300" -> R.drawable.cam_u300
+        "u400" -> R.drawable.cam_u400
+        "u7040" -> R.drawable.cam_u7040
+        "cx733" -> R.drawable.cam_cx733
+        "dc210" -> R.drawable.cam_dc210
+        "f410" -> R.drawable.cam_f410
+        "f71" -> R.drawable.cam_f71
+        "fe402" -> R.drawable.cam_fe402
+        "lx5" -> R.drawable.cam_lx5
+        "c123" -> R.drawable.cam_c123
+        "gr" -> R.drawable.cam_gr
+        "grf" -> R.drawable.cam_grf
+        "h10" -> R.drawable.cam_h10
+        "i10" -> R.drawable.cam_i10
+        "n23" -> R.drawable.cam_n23
+        "t90" -> R.drawable.cam_t90
+        "wg1" -> R.drawable.cam_wg1
+        "xg" -> R.drawable.cam_xg
+        "zr1500" -> R.drawable.cam_zr1500
+        "xs10" -> R.drawable.cam_xs10
+        "xs3" -> R.drawable.cam_xs3
+        "f100" -> R.drawable.cam_f100
+        "dispo_f" -> R.drawable.cam_dispo_f
+        "dispo_k" -> R.drawable.cam_dispo_k
+        "gold" -> R.drawable.cam_gold
+        "t35" -> R.drawable.cam_t35
+        "rfc" -> R.drawable.cam_rfc
+        "disposable_35" -> R.drawable.cam_disposable_35
+        "bw_400" -> R.drawable.cam_bw_400
+        "sx70" -> R.drawable.cam_sx70
+        "inst" -> R.drawable.cam_inst
+        "inst_w" -> R.drawable.cam_inst_w
+        "y2k_cyber" -> R.drawable.cam_y2k_cyber
+        "2000s" -> R.drawable.cam_2000s
+        "blue" -> R.drawable.cam_blue
+        "sipic" -> R.drawable.cam_sipic
+        "dcr" -> R.drawable.cam_dcr
+        "hdc" -> R.drawable.cam_hdc
+        "mg330" -> R.drawable.cam_mg330
+        "nx" -> R.drawable.cam_nx
+        "v2014" -> R.drawable.cam_v2014
+        "instant_800" -> R.drawable.cam_instant_800
+        "vhs_98" -> R.drawable.cam_vhs_98
+        "original" -> R.drawable.cam_original
         else -> null
     }
     if (drawableRes != null) {
